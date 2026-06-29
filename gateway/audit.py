@@ -42,8 +42,13 @@ class AuditLog:
     def append(self, entry: AuditEntry) -> str:
         """Append an entry. Returns its hash."""
         entry.prev_hash = self._last_hash
-        # Build canonical form without entry_hash to hash it
-        canonical = entry.to_json()
+        # Build canonical form WITHOUT entry_hash so verify can recompute it
+        # the same way after popping the stored hash. (to_json() would
+        # include entry_hash's default "" value, which would diverge from
+        # the verify-side recompute.)
+        d = entry.__dict__.copy()
+        d.pop("entry_hash", None)
+        canonical = json.dumps(d, sort_keys=True, default=str)
         entry.entry_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         if self.path:
             self.path.parent.mkdir(parents=True, exist_ok=True)

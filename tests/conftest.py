@@ -26,58 +26,51 @@ def catalog_path(tmp_path: Path) -> Path:
     """Write a minimal catalog.yaml for tests that load a real Catalog."""
     p = tmp_path / "catalog.yaml"
     p.write_text(
-        """
-version: 1
-tools:
-  - name: fs.read
-    description: Read a file from disk
-    risk: low
-    backend: filesystem
-    args:
-      path:
-        kind: path
-        allow: ["*"]
-        deny: ["/etc/shadow", "/etc/passwd"]
-        redaction: []
-  - name: fs.write
-    description: Write a file
-    risk: medium
-    backend: filesystem
-    requires_approval: true
-    args:
-      path:
-        kind: path
-        allow: ["*"]
-        redaction: []
-      content:
-        kind: string
-        allow: ["*"]
-        redaction: ["api_key", "secret", "password"]
-  - name: shell.echo
-    description: Echo a string (safe demo tool)
-    risk: low
-    backend: shell
-    args:
-      message:
-        kind: string
-        allow: ["*"]
-        redaction: []
-    allow_commands:
-      - "^echo\\b"
-  - name: shell.dangerous
-    description: Run rm -rf, requires explicit approval
-    risk: critical
-    backend: shell
-    requires_approval: true
-    args:
-      target:
-        kind: string
-        allow: ["*"]
-        redaction: []
-    allow_commands:
-      - "^rm\\s+-rf\\s+/tmp/[A-Za-z0-9_-]+$"
-    deny_commands:
-      - "^rm\\s+-rf\\s+/$"
-"""
-    )
+            """\
+    version: 1
+    catalog:
+      - name: fs.read
+        description: Read a file
+        risk: low
+        backend: filesystem
+        allow:
+          - "*.txt"
+          - "*.md"
+        deny:
+          - "*secret*"
+      - name: fs.write
+        description: Write a file
+        risk: medium
+        backend: filesystem
+        requires_approval: true
+        allow:
+          - "*"
+        deny:
+          - "*secret*"
+          - "*.env"
+        redaction:
+          - api_key
+          - secret
+          - password
+      - name: shell.echo
+        description: Echo a string
+        risk: low
+        backend: shell
+        allow:
+          - "*"
+      - name: shell.dangerous
+        description: Run rm -rf, requires explicit approval
+        risk: critical
+        backend: shell
+        requires_approval: true
+        allow_commands:
+          - "^rm\\\\s+-rf\\\\s+/tmp/[A-Za-z0-9_-]+$"
+        deny_commands:
+          - "^rm\\\\s+-rf\\\\s+/$"
+        allow:
+          - "*"
+        redaction:
+          - api_key
+    """
+        )
     return p

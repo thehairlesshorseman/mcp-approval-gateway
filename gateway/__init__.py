@@ -7,10 +7,15 @@ Public surface:
 - Allowlist: deny-by-default command matcher
 - ApprovalQueue: out-of-band JSONL queue + HTTP API
 - Sandbox: subprocess isolation with timeouts + resource caps
+- StdioProxy: JSON-RPC over stdin/stdout, never prompts interactively
 """
 
+from gateway.allowlist import Allowlist
+from gateway.approval import ApprovalQueue
 from gateway.audit import AuditLog
 from gateway.catalog import Catalog, ToolSpec
+from gateway.sandbox import Sandbox
+from gateway.stdio import StdioProxy
 from gateway.types import (
     ApprovalRequest,
     ApprovalStatus,
@@ -24,12 +29,21 @@ from gateway.types import (
 __version__ = "0.1.0"
 
 __all__ = [
-    "AuditLog",
+    # Core orchestrators
+    "StdioProxy",
+    "Sandbox",
+    # Policy
+    "Allowlist",
     "Catalog",
     "ToolSpec",
+    # Out-of-band approvals
+    "ApprovalQueue",
     "ApprovalRequest",
     "ApprovalStatus",
+    # Audit
+    "AuditLog",
     "AuditEntry",
+    # Types
     "CallContext",
     "CallResult",
     "Decision",
