@@ -1,0 +1,75 @@
+# mcp-approval-gateway catalog
+# Adding/removing tools here propagates to ALL clients automatically.
+
+catalog:
+  # ------ filesystem tools ------
+  - name: filesystem.read
+    backend: filesystem
+    operation: read
+    risk: low
+    description: Read a file's contents
+    args_schema:
+      path: {type: string, required: true}
+    redaction:
+      - path
+    allow:
+      - "/home/ryanf/**"
+      - "/tmp/**"
+
+  - name: filesystem.write
+    backend: filesystem
+    operation: write
+    risk: high
+    description: Write content to a file (destructive)
+    args_schema:
+      path: {type: string, required: true}
+      content: {type: string, required: true}
+    redaction:
+      - content
+    requires_approval: true
+    allow:
+      - "/home/ryanf/projects/**"
+    deny:
+      - "/etc/**"
+      - "/usr/**"
+      - "/root/.ssh/**"
+
+  # ------ shell tools ------
+  - name: shell.exec
+    backend: shell
+    risk: critical
+    description: Execute a shell command (critical risk)
+    args_schema:
+      command: {type: string, required: true}
+      cwd: {type: string, required: false}
+    redaction:
+      - command
+    requires_approval: true
+    timeout_ms: 30000
+    allow_commands:
+      - "^ls "
+      - "^cat "
+      - "^git status"
+      - "^git log"
+      - "^git diff"
+      - "^hermes "
+    deny_commands:
+      - "^rm -rf /"
+      - "rm -rf ~"
+      - "^dd "
+      - "mkfs"
+      - "shutdown"
+      - "reboot"
+
+  # ------ hermes sync tools ------
+  - name: hermes.sync
+    backend: hermes
+    operation: sync
+    risk: medium
+    description: Trigger hermes sync to remote nodes
+    args_schema:
+      direction: {type: string, required: true, enum: [push, pull]}
+      node: {type: string, required: false}
+    allow:
+      - direction: push
+      - direction: pull
