@@ -1,0 +1,41 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/marketplace/main/schema/marketplace.schema.json",
+  "name": "mcp-approval-gateway",
+  "displayName": "MCP Approval Gateway",
+  "version": "0.1.0",
+  "description": "Approval-gated stdio proxy that fixes MCP stream corruption caused by interactive prompts. Wraps any stdio MCP server with out-of-band approvals, command allowlisting, hash-chained audit log, secret redaction, timeouts, and sandboxing.",
+  "author": {
+    "name": "thehairlesshorseman",
+    "url": "https://github.com/thehairlesshorseman"
+  },
+  "homepage": "https://github.com/thehairlesshorseman/mcp-approval-gateway",
+  "repository": "https://github.com/thehairlesshorseman/mcp-approval-gateway",
+  "license": "MIT",
+  "categories": ["security", "devtools", "infrastructure"],
+  "tags": ["approval", "audit", "allowlist", "stdio", "proxy", "sandbox", "secret-redaction"],
+  "transports": ["stdio"],
+  "install": {
+    "command": "pip install mcp-approval-gateway",
+    "entrypoint": "python -m gateway --config ~/.config/mcp-approval-gateway/catalog.yaml --client <name>",
+    "binary": "mcp-gateway"
+  },
+  "capabilities": {
+    "tools": false,
+    "resources": false,
+    "prompts": false,
+    "sampling": false,
+    "roots": false
+  },
+  "permissions": {
+    "stdio": "forwards bytes between MCP client and wrapped stdio server",
+    "network": "outbound HTTP only when --approval-server is enabled (default: localhost)",
+    "filesystem": "reads catalog.yaml; writes audit log to path specified by --audit-log",
+    "env": "reads MCP credentials from MCP_*_CMD / MCP_*_ARGS env vars (resolved at proxy start)"
+  },
+  "verification": {
+    "checksum": "see SHASUMS in release notes",
+    "signature": "see *.sig files in release; verify with cosign verify-blob --certificate-identity-regexp 'https://github.com/thehairlesshorseman/mcp-approval-gateway/.github/workflows/release.yml@refs/tags/v.*' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'",
+    "sbom": "dist/sbom.cdx.json",
+    "provenance": "dist/provenance.json"
+  }
+}

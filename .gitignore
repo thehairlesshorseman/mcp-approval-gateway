@@ -1,0 +1,28 @@
+# Python build / cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.pyc
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Local
+.env
+.env.local
+*.log
+tmp_*
+var/
+
+# OS
+.DS_Store
+Thumbs.db
