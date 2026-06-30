@@ -50,11 +50,13 @@ jobs:
           TAG=${GITHUB_REF_NAME}
           python scripts/build_provenance.py --tag "$TAG" --output dist/provenance.json
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3.8.1
+
       - name: Sign artifacts (cosign keyless)
         env:
           COSIGN_EXPERIMENTAL: "1"
         run: |
-          # cosign installed via official-action
           for f in dist/*.whl dist/*.tar.gz dist/sbom.cdx.json dist/provenance.json; do
             [ -f "$f" ] || continue
             cosign sign-blob --yes \
