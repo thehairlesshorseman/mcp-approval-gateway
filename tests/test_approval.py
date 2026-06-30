@@ -1,9 +1,9 @@
 """Tests for gateway.approval — Chain 5."""
+
 from __future__ import annotations
 
 import json
 import socket
-import time
 import urllib.request
 
 import pytest
@@ -39,7 +39,7 @@ def test_submit_persists_to_jsonl(tmp_path):
     q = ApprovalQueue(path=p)
     q.submit(_make_req())
     assert p.exists()
-    lines = [l for l in p.read_text().splitlines() if l.strip()]
+    lines = [line for line in p.read_text().splitlines() if line.strip()]
     assert len(lines) == 1
     parsed = json.loads(lines[0])
     assert parsed["status"] == "pending"

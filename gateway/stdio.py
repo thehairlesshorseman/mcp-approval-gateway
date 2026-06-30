@@ -12,13 +12,14 @@ stdin corrupt the JSON-RPC stream with `^[[D` escape codes. Our proxy:
 The caller is responsible for piping us as the MCP server to a Copilot flavor.
 Approval decisions come from the HTTP API (approval.py), not stdin.
 """
+
 from __future__ import annotations
 
 import json
 import logging
 import sys
 import time
-from typing import Any, Optional
+from typing import Any
 
 from gateway.approval import ApprovalQueue
 from gateway.audit import AuditLog
@@ -42,7 +43,7 @@ class StdioProxy:
         self,
         catalog: Catalog,
         audit: AuditLog,
-        allowlist,           # gateway.allowlist.Allowlist — typed loosely to avoid import cycle
+        allowlist,  # gateway.allowlist.Allowlist — typed loosely to avoid import cycle
         approval_queue: ApprovalQueue,
         client_name: str = "stdio",
     ) -> None:
@@ -80,7 +81,13 @@ class StdioProxy:
         try:
             msg = json.loads(line)
         except json.JSONDecodeError as exc:
-            return json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"parse error: {exc}"}})
+            return json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": f"parse error: {exc}"},
+                }
+            )
         return self._handle_message_to_str(msg)
 
     # ---------------- dispatch ----------------
@@ -103,11 +110,14 @@ class StdioProxy:
             return None
 
         if method == "initialize":
-            return self._result_json(msg_id, {
-                "protocolVersion": "2024-11-05",
-                "serverInfo": self.SERVER_INFO,
-                "capabilities": {"tools": {"listChanged": False}},
-            })
+            return self._result_json(
+                msg_id,
+                {
+                    "protocolVersion": "2024-11-05",
+                    "serverInfo": self.SERVER_INFO,
+                    "capabilities": {"tools": {"listChanged": False}},
+                },
+            )
 
         if method == "tools/list":
             return self._handle_tools_list(msg_id)
@@ -124,11 +134,13 @@ class StdioProxy:
         tools = []
         for spec in self.catalog.list():
             schema = self._args_to_json_schema(spec.args_schema)
-            tools.append({
-                "name": spec.name,
-                "description": spec.description or f"{spec.backend}::{spec.operation or 'op'}",
-                "inputSchema": schema,
-            })
+            tools.append(
+                {
+                    "name": spec.name,
+                    "description": spec.description or f"{spec.backend}::{spec.operation or 'op'}",
+                    "inputSchema": schema,
+                }
+            )
         return self._result_json(msg_id, {"tools": tools})
 
     def _handle_tools_call(self, msg_id: Any, params: dict) -> str:
@@ -150,15 +162,17 @@ class StdioProxy:
 
         if verdict.decision == Decision.DENY:
             ctx.deny_reason = verdict.reason
-            self.audit.append(AuditEntry(
-                ts=ctx.timestamp,
-                request_id=ctx.request_id,
-                client=ctx.client,
-                tool=ctx.tool,
-                decision="deny",
-                args_redacted=args_redacted,
-                error=verdict.reason,
-            ))
+            self.audit.append(
+                AuditEntry(
+                    ts=ctx.timestamp,
+                    request_id=ctx.request_id,
+                    client=ctx.client,
+                    tool=ctx.tool,
+                    decision="deny",
+                    args_redacted=args_redacted,
+                    error=verdict.reason,
+                )
+            )
             return self._error_json(msg_id, -32004, f"denied: {verdict.reason}")
 
         if verdict.decision == Decision.APPROVE_REQUIRED:
@@ -171,20 +185,25 @@ class StdioProxy:
             )
             approval_id = self.approval_queue.submit(req)
             ctx.approval_id = approval_id
-            self.audit.append(AuditEntry(
-                ts=ctx.timestamp,
-                request_id=ctx.request_id,
-                client=ctx.client,
-                tool=ctx.tool,
-                decision="approve-pending",
-                args_redacted=args_redacted,
-                approval_id=approval_id,
-            ))
-            return self._result_json(msg_id, {
-                "content": [{"type": "text", "text": f"approval required: {approval_id}"}],
-                "isError": False,
-                "approval_id": approval_id,
-            })
+            self.audit.append(
+                AuditEntry(
+                    ts=ctx.timestamp,
+                    request_id=ctx.request_id,
+                    client=ctx.client,
+                    tool=ctx.tool,
+                    decision="approve-pending",
+                    args_redacted=args_redacted,
+                    approval_id=approval_id,
+                )
+            )
+            return self._result_json(
+                msg_id,
+                {
+                    "content": [{"type": "text", "text": f"approval required: {approval_id}"}],
+                    "isError": False,
+                    "approval_id": approval_id,
+                },
+            )
 
         # ALLOW → execute via backend
         try:
@@ -214,31 +233,38 @@ class StdioProxy:
                 result = {"raw": arguments} if spec else {"raw": arguments}
         except Exception as exc:  # noqa: BLE001
             ctx.error = str(exc)
-            self.audit.append(AuditEntry(
+            self.audit.append(
+                AuditEntry(
+                    ts=ctx.timestamp,
+                    request_id=ctx.request_id,
+                    client=ctx.client,
+                    tool=ctx.tool,
+                    decision="allow",
+                    args_redacted=args_redacted,
+                    error=str(exc),
+                )
+            )
+            return self._error_json(msg_id, -32000, f"execution error: {exc}")
+
+        ctx.result = result
+        self.audit.append(
+            AuditEntry(
                 ts=ctx.timestamp,
                 request_id=ctx.request_id,
                 client=ctx.client,
                 tool=ctx.tool,
                 decision="allow",
                 args_redacted=args_redacted,
-                error=str(exc),
-            ))
-            return self._error_json(msg_id, -32000, f"execution error: {exc}")
-
-        ctx.result = result
-        self.audit.append(AuditEntry(
-            ts=ctx.timestamp,
-            request_id=ctx.request_id,
-            client=ctx.client,
-            tool=ctx.tool,
-            decision="allow",
-            args_redacted=args_redacted,
-            result_summary=_summarize(result),
-        ))
-        return self._result_json(msg_id, {
-            "content": [{"type": "text", "text": _result_text(result)}],
-            "isError": False,
-        })
+                result_summary=_summarize(result),
+            )
+        )
+        return self._result_json(
+            msg_id,
+            {
+                "content": [{"type": "text", "text": _result_text(result)}],
+                "isError": False,
+            },
+        )
 
     # ---------------- helpers ----------------
 
@@ -255,7 +281,9 @@ class StdioProxy:
         return json.dumps({"jsonrpc": "2.0", "id": msg_id, "result": result})
 
     def _error_json(self, msg_id: Any, code: int, message: str) -> str:
-        return json.dumps({"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}})
+        return json.dumps(
+            {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
+        )
 
     # legacy write methods (for run() loop)
     def _write_result(self, msg_id: Any, result: Any) -> None:

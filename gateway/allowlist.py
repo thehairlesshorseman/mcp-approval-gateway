@@ -8,6 +8,7 @@ Rules (in priority order):
   5. requires_approval=True → APPROVE_REQUIRED.
   6. Default → ALLOW.
 """
+
 from __future__ import annotations
 
 from gateway.catalog import Catalog, ToolSpec

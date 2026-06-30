@@ -5,6 +5,7 @@ restrict working directories, and audit cleanly. We never raise on subprocess
 errors — everything is captured in SandboxResult so the upstream layer can
 audit + respond without try/except gymnastics.
 """
+
 from __future__ import annotations
 
 import os

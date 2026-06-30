@@ -21,20 +21,20 @@ class ToolSpec:
     """One tool's full spec from the catalog YAML."""
 
     name: str
-    backend: str                       # filesystem | shell | hermes | http
-    operation: str = ""                # backend-specific op (read/write/exec/sync)
-    risk: str = "low"                  # low | medium | high | critical
+    backend: str  # filesystem | shell | hermes | http
+    operation: str = ""  # backend-specific op (read/write/exec/sync)
+    risk: str = "low"  # low | medium | high | critical
     description: str = ""
     args_schema: dict[str, Any] = field(default_factory=dict)
 
     # Policy knobs
     requires_approval: bool = False
-    redaction: list[str] = field(default_factory=list)   # arg names to redact
-    allow: list[str] = field(default_factory=list)       # glob patterns for arg values
-    deny: list[str] = field(default_factory=list)        # glob patterns (deny beats allow)
+    redaction: list[str] = field(default_factory=list)  # arg names to redact
+    allow: list[str] = field(default_factory=list)  # glob patterns for arg values
+    deny: list[str] = field(default_factory=list)  # glob patterns (deny beats allow)
     allow_commands: list[str] = field(default_factory=list)  # regex for shell.exec
     deny_commands: list[str] = field(default_factory=list)
-    timeout_ms: int = 60000            # default 60s
+    timeout_ms: int = 60000  # default 60s
     extra: dict[str, Any] = field(default_factory=dict)
 
     def matches_arg(self, key: str, value: str) -> tuple[bool, bool]:

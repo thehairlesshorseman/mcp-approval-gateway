@@ -10,14 +10,17 @@ from typing import Any
 
 # Patterns for common secret formats
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"sk-[A-Za-z0-9_-]{20,}"), "sk-***"),                # OpenAI
-    (re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}"), "sk-ant-***"),        # Anthropic
-    (re.compile(r"ghp_[A-Za-z0-9]{30,}"), "ghp_***"),                # GitHub PAT
+    (re.compile(r"sk-[A-Za-z0-9_-]{20,}"), "sk-***"),  # OpenAI
+    (re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}"), "sk-ant-***"),  # Anthropic
+    (re.compile(r"ghp_[A-Za-z0-9]{30,}"), "ghp_***"),  # GitHub PAT
     (re.compile(r"github_pat_[A-Za-z0-9_]{60,}"), "github_pat_***"),
-    (re.compile(r"xox[abp]-[A-Za-z0-9-]{10,}"), "xox*-***"),         # Slack
-    (re.compile(r"AKIA[0-9A-Z]{16}"), "AKIA***"),                    # AWS access key
-    (re.compile(r"AIza[0-9A-Za-z_-]{30,}"), "AIza***"),              # Google API key
-    (re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), "jwt.***"),  # JWT
+    (re.compile(r"xox[abp]-[A-Za-z0-9-]{10,}"), "xox*-***"),  # Slack
+    (re.compile(r"AKIA[0-9A-Z]{16}"), "AKIA***"),  # AWS access key
+    (re.compile(r"AIza[0-9A-Za-z_-]{30,}"), "AIza***"),  # Google API key
+    (
+        re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+        "jwt.***",
+    ),  # JWT
     (re.compile(r"-----BEGIN [A-Z ]+ PRIVATE KEY-----"), "-----BEGIN *** PRIVATE KEY-----"),
 ]
 
@@ -35,7 +38,10 @@ def redact(value: Any) -> Any:
     if isinstance(value, str):
         return _redact_string(value)
     if isinstance(value, dict):
-        return {k: (redact(v) if not _FIELD_HINTS.search(str(k)) else _REDACTED) for k, v in value.items()}
+        return {
+            k: (redact(v) if not _FIELD_HINTS.search(str(k)) else _REDACTED)
+            for k, v in value.items()
+        }
     if isinstance(value, (list, tuple)):
         return [redact(v) for v in value]
     return value

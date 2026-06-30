@@ -8,6 +8,7 @@ provenance schema.
 Usage:
     python scripts/build_provenance.py --tag v0.1.0 --output dist/provenance.json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -39,10 +40,12 @@ def collect_materials(repo_root: Path) -> list[dict]:
         p = repo_root / f
         if not p.is_file():
             continue
-        materials.append({
-            "uri": f"git+https://github.com/thehairlesshorseman/mcp-approval-gateway@{f}",
-            "digest": {"sha1": "", "sha256": sha256_of_file(p)},
-        })
+        materials.append(
+            {
+                "uri": f"git+https://github.com/thehairlesshorseman/mcp-approval-gateway@{f}",
+                "digest": {"sha1": "", "sha256": sha256_of_file(p)},
+            }
+        )
     return materials
 
 
@@ -64,9 +67,9 @@ def build_provenance(tag: str, repo_root: Path, builder_id: str) -> dict:
             "builder": {"id": builder_id},
             "invocation": {
                 "configSource": {
-                    "uri": f"git+https://github.com/thehairlesshorseman/mcp-approval-gateway",
+                    "uri": "git+https://github.com/thehairlesshorseman/mcp-approval-gateway",
                     "digest": {"sha1": sha},
-                    "entryPoint": f".github/workflows/release.yml",
+                    "entryPoint": ".github/workflows/release.yml",
                 },
                 "parameters": {"TAG": tag},
             },

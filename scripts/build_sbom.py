@@ -9,12 +9,12 @@ Usage:
 
 Designed to run in CI after `pip install -e ".[dev]"` succeeds.
 """
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import subprocess
 import sys
 from datetime import datetime, timezone
 from importlib import metadata
@@ -52,7 +52,7 @@ def collect_packages(project_name: str) -> list[dict]:
         # Locate a real installed file via dist.files for SHA-256
         sha256 = ""
         try:
-            for f in (dist.files or []):
+            for f in dist.files or []:
                 if str(f).endswith(".py"):
                     candidate = Path(dist.locate_file(str(f)))
                     if candidate.is_file():
@@ -60,13 +60,15 @@ def collect_packages(project_name: str) -> list[dict]:
                         break
         except Exception:
             pass
-        out.append({
-            "name": dist.metadata["Name"],
-            "version": version,
-            "license": license_name,
-            "purl": f"pkg:{PURL_TYPE_PYPI}/{dist.metadata['Name'].lower()}@{version}",
-            "sha256": sha256,
-        })
+        out.append(
+            {
+                "name": dist.metadata["Name"],
+                "version": version,
+                "license": license_name,
+                "purl": f"pkg:{PURL_TYPE_PYPI}/{dist.metadata['Name'].lower()}@{version}",
+                "sha256": sha256,
+            }
+        )
     out.sort(key=lambda p: p["name"].lower())
     return out
 

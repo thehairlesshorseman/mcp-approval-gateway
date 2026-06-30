@@ -6,6 +6,7 @@ this project exists: interactive prompts corrupt the stdio stream).
 
 Uses only Python stdlib (http.server, json, threading) — no Flask, no FastAPI.
 """
+
 from __future__ import annotations
 
 import json
@@ -126,7 +127,7 @@ class ApprovalQueue:
                     self._send_json(HTTPStatus.OK, {"pending": pending})
                     return
                 if path.startswith("/approvals/"):
-                    aid = path[len("/approvals/"):]
+                    aid = path[len("/approvals/") :]
                     req = queue.get(aid)
                     if req is None:
                         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
@@ -138,13 +139,13 @@ class ApprovalQueue:
             def do_POST(self) -> None:  # noqa: N802
                 path = self.path.split("?", 1)[0]
                 if path.startswith("/approvals/") and path.endswith("/grant"):
-                    aid = path[len("/approvals/"):-len("/grant")]
+                    aid = path[len("/approvals/") : -len("/grant")]
                     body = self._read_body()
                     ok = queue.grant(aid, body.get("by", "anonymous"), body.get("reason"))
                     self._send_json(HTTPStatus.OK if ok else HTTPStatus.NOT_FOUND, {"granted": ok})
                     return
                 if path.startswith("/approvals/") and path.endswith("/deny"):
-                    aid = path[len("/approvals/"):-len("/deny")]
+                    aid = path[len("/approvals/") : -len("/deny")]
                     body = self._read_body()
                     ok = queue.deny(aid, body.get("by", "anonymous"), body.get("reason"))
                     self._send_json(HTTPStatus.OK if ok else HTTPStatus.NOT_FOUND, {"denied": ok})

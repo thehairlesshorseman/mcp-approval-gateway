@@ -5,9 +5,9 @@ test_sandbox.py) are written by the SWE agents and land via the
 feat/<module>-agent branches. Integration tests (test_integration.py)
 wire all four together and are added in the integrator step.
 """
+
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -26,7 +26,7 @@ def catalog_path(tmp_path: Path) -> Path:
     """Write a minimal catalog.yaml for tests that load a real Catalog."""
     p = tmp_path / "catalog.yaml"
     p.write_text(
-            """\
+        """\
     version: 1
     catalog:
       - name: fs.read
@@ -72,5 +72,5 @@ def catalog_path(tmp_path: Path) -> Path:
         redaction:
           - api_key
     """
-        )
+    )
     return p

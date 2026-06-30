@@ -27,9 +27,7 @@ from gateway.stdio import StdioProxy
 
 def _build_sandbox_from_catalog(catalog: Catalog) -> Sandbox:
     """Use the most restrictive settings across the catalog as a default."""
-    timeouts = [
-        s.timeout_ms for s in catalog.list() if getattr(s, "timeout_ms", None)
-    ]
+    timeouts = [s.timeout_ms for s in catalog.list() if getattr(s, "timeout_ms", None)]
     cwds = sorted({c for s in catalog.list() for c in getattr(s, "allowed_cwds", []) if c})
     return Sandbox(
         default_timeout_ms=max(timeouts) if timeouts else 30000,
@@ -43,8 +41,11 @@ def main() -> int:
     parser.add_argument("--audit", type=Path, default=Path("./var/audit.jsonl"))
     parser.add_argument("--approval-store", type=Path, default=Path("./var/approvals.jsonl"))
     parser.add_argument("--approval-port", type=int, default=8813)
-    parser.add_argument("--no-approval-server", action="store_true",
-                        help="skip the HTTP approval server (useful for tests)")
+    parser.add_argument(
+        "--no-approval-server",
+        action="store_true",
+        help="skip the HTTP approval server (useful for tests)",
+    )
     parser.add_argument("--client", default="stdio", help="label written to audit entries")
     parser.add_argument("--log-level", default="INFO")
     args = parser.parse_args()

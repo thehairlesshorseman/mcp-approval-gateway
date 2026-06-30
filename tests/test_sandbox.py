@@ -1,4 +1,5 @@
 """Tests for gateway.sandbox — Chain 9."""
+
 from __future__ import annotations
 
 import pytest
@@ -41,6 +42,7 @@ def test_run_spawn_failure_captured_not_raised(tmp_path):
 def test_run_cwd_override():
     sb = Sandbox(default_timeout_ms=5000)
     import tempfile
+
     with tempfile.TemporaryDirectory() as tmp:
         result = sb.run("pwd", cwd=tmp)
         # On Windows, pwd may not exist; use cd if needed
@@ -73,4 +75,5 @@ def test_default_timeout_used_when_not_specified():
 
 def _is_posix() -> bool:
     import os
+
     return os.name == "posix"

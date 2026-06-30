@@ -15,15 +15,17 @@ from typing import Any
 
 # ---------- Decision ----------
 
+
 class Decision(str, Enum):
     """Result of policy evaluation for a single tool call."""
 
-    ALLOW = "allow"                # pass straight through to backend
-    DENY = "deny"                  # hard reject, never reach backend
-    APPROVE_REQUIRED = "approve"   # queue for out-of-band human approval
+    ALLOW = "allow"  # pass straight through to backend
+    DENY = "deny"  # hard reject, never reach backend
+    APPROVE_REQUIRED = "approve"  # queue for out-of-band human approval
 
 
 # ---------- Envelopes (cross-module transport) ----------
+
 
 @dataclass
 class CallContext:
@@ -35,8 +37,8 @@ class CallContext:
 
     request_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     timestamp: float = field(default_factory=time.time)
-    client: str = ""                # who called (Copilot-Cloud, hermes-cli, etc.)
-    tool: str = ""                  # catalog tool name (e.g. "filesystem.read")
+    client: str = ""  # who called (Copilot-Cloud, hermes-cli, etc.)
+    tool: str = ""  # catalog tool name (e.g. "filesystem.read")
     args: dict[str, Any] = field(default_factory=dict)
 
     # Filled by policy layer
@@ -62,6 +64,7 @@ class CallResult:
 
 # ---------- Audit ----------
 
+
 @dataclass
 class AuditEntry:
     """One row of the audit JSONL log."""
@@ -70,22 +73,24 @@ class AuditEntry:
     request_id: str
     client: str
     tool: str
-    decision: str           # allow | deny | approve | approve-pending | approve-granted | approve-denied
+    decision: str  # allow | deny | approve | approve-pending | approve-granted | approve-denied
     args_redacted: dict[str, Any]
     result_summary: str | None = None
     error: str | None = None
     duration_ms: int | None = None
     approval_id: str | None = None
-    prev_hash: str = ""     # hash-chained: prev_hash = sha256(prev_entry_json)
-    entry_hash: str = ""    # set after construction
+    prev_hash: str = ""  # hash-chained: prev_hash = sha256(prev_entry_json)
+    entry_hash: str = ""  # set after construction
 
     def to_json(self) -> str:
         import json
+
         d = self.__dict__.copy()
         return json.dumps(d, sort_keys=True, default=str)
 
 
 # ---------- Approval queue ----------
+
 
 class ApprovalStatus(str, Enum):
     PENDING = "pending"
@@ -101,7 +106,7 @@ class ApprovalRequest:
     approval_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     request_id: str = ""
     created_ts: float = field(default_factory=time.time)
-    expires_ts: float = 0.0     # 0 == no expiry
+    expires_ts: float = 0.0  # 0 == no expiry
     client: str = ""
     tool: str = ""
     args_redacted: dict[str, Any] = field(default_factory=dict)
@@ -113,10 +118,11 @@ class ApprovalRequest:
 
 # ---------- Catalog ----------
 
+
 @dataclass
 class PolicyVerdict:
     """What Allowlist.evaluate() returns for a given tool call."""
 
     decision: Decision
     reason: str = ""
-    approval_required: bool = False   # convenience: True if decision == APPROVE_REQUIRED
+    approval_required: bool = False  # convenience: True if decision == APPROVE_REQUIRED
