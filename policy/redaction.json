@@ -1,0 +1,10 @@
+{
+  "version": "0.2.0",
+  "description": "Custom redaction patterns loaded on gateway startup. Patterns use Python regex syntax.",
+  "patterns": [
+    {"pattern": "ghs_[A-Za-z0-9]{30,}", "type": "GITHUB_APP_TOKEN"},
+    {"pattern": "xoxe\\.xox[bp]-[A-Za-z0-9-]{10,}", "type": "SLACK_ENTERPRISE"},
+    {"pattern": "sk_live_[A-Za-z0-9]{20,}", "type": "STRIPE_LIVE"},
+    {"pattern": "rk_live_[A-Za-z0-9]{20,}", "type": "STRIPE_RESTRICTED"}
+  ]
+}

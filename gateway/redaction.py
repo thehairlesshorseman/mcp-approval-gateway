@@ -1,45 +1,63 @@
-"""Chain 8: secret redaction (regex + key pattern detector).
+"""v0.2.0: secret redaction with typed placeholders.
 
-Implemented inline (chain 8 is small enough to do myself while agents cook).
+Replacement format: <REDACTED:TYPE> so callers know WHAT was redacted
+without seeing the value. Type vocabulary: OPENAI, ANTHROPIC, GITHUB_PAT,
+SLACK, AWS, GOOGLE, JWT, PRIVATE_KEY, BEARER, ENV_VAR.
+
+Field-name based redaction still uses bare [REDACTED] for clarity.
 """
-
 from __future__ import annotations
 
 import re
 from typing import Any
 
-# Patterns for common secret formats
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"sk-[A-Za-z0-9_-]{20,}"), "sk-***"),  # OpenAI
-    (re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}"), "sk-ant-***"),  # Anthropic
-    (re.compile(r"ghp_[A-Za-z0-9]{30,}"), "ghp_***"),  # GitHub PAT
-    (re.compile(r"github_pat_[A-Za-z0-9_]{60,}"), "github_pat_***"),
-    (re.compile(r"xox[abp]-[A-Za-z0-9-]{10,}"), "xox*-***"),  # Slack
-    (re.compile(r"AKIA[0-9A-Z]{16}"), "AKIA***"),  # AWS access key
-    (re.compile(r"AIza[0-9A-Za-z_-]{30,}"), "AIza***"),  # Google API key
+    # Specific token patterns FIRST so they win over generic ENV_VAR match.
+    (re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}"), "ANTHROPIC"),
+    (re.compile(r"sk-[A-Za-z0-9_-]{20,}"), "OPENAI"),
+    (re.compile(r"ghp_[A-Za-z0-9]{30,}"), "GITHUB_PAT"),
+    (re.compile(r"github_pat_[A-Za-z0-9_]{60,}"), "GITHUB_FINE_PAT"),
+    (re.compile(r"xox[abp]-[A-Za-z0-9-]{10,}"), "SLACK"),
+    (re.compile(r"AKIA[0-9A-Z]{16}"), "AWS"),
+    (re.compile(r"AIza[0-9A-Za-z_-]{30,}"), "GOOGLE"),
     (
         re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
-        "jwt.***",
-    ),  # JWT
-    (re.compile(r"-----BEGIN [A-Z ]+ PRIVATE KEY-----"), "-----BEGIN *** PRIVATE KEY-----"),
+        "JWT",
+    ),
+    (re.compile(r"-----BEGIN [A-Z ]+ PRIVATE KEY-----"), "PRIVATE_KEY"),
+    (re.compile(r"Bearer\s+[A-Za-z0-9._\-]{20,}"), "BEARER"),
+    # ENV_VAR LAST and excludes known-token prefixes so specific patterns win.
+    (
+        re.compile(
+            r"(?i)\b((?:api[_-]?key|secret|token|password|passwd|pwd|auth(?:_token)?|"
+            r"access[_-]?key|client[_-]?secret)\s*=\s*)"
+            r"(?!sk-ant-|sk-|ghp_|github_pat_|xox[abp]-|AKIA|AIza|eyJ|-----BEGIN|Bearer|<)"
+            r"([^\s,;'\"<>]+)"
+        ),
+        "ENV_VAR",
+    ),
 ]
 
-# Field-name based redaction (case-insensitive)
+
+def _format_placeholder(secret_type: str) -> str:
+    return f"<REDACTED:{secret_type}>"
+
+
 _FIELD_HINTS = re.compile(
     r"(api[_-]?key|secret|token|password|passwd|pwd|auth|credential)",
     re.IGNORECASE,
 )
 
-_REDACTED = "[REDACTED]"
+_BARE_REDACTED = "[REDACTED]"
 
 
 def redact(value: Any) -> Any:
-    """Recursively walk a value and replace secrets with placeholders."""
+    """Recursively walk a value and replace secrets with typed placeholders."""
     if isinstance(value, str):
         return _redact_string(value)
     if isinstance(value, dict):
         return {
-            k: (redact(v) if not _FIELD_HINTS.search(str(k)) else _REDACTED)
+            k: (redact(v) if not _FIELD_HINTS.search(str(k)) else _BARE_REDACTED)
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):
@@ -49,16 +67,44 @@ def redact(value: Any) -> Any:
 
 def redact_args(args: dict[str, Any], keys: list[str]) -> dict[str, Any]:
     """Redact specific keys by name AND scan all string values for secret patterns."""
-    out = {}
+    out: dict[str, Any] = {}
     for k, v in args.items():
         if k in keys or _FIELD_HINTS.search(str(k)):
-            out[k] = _REDACTED
+            out[k] = _BARE_REDACTED
         else:
             out[k] = redact(v)
     return out
 
 
+def redact_output(stdout: str, stderr: str) -> tuple[str, str]:
+    """Redact secrets in command output before returning to caller."""
+    return _redact_string(stdout or ""), _redact_string(stderr or "")
+
+
 def _redact_string(s: str) -> str:
-    for pat, repl in _PATTERNS:
-        s = pat.sub(repl, s)
+    for pat, secret_type in _PATTERNS:
+        s = pat.sub(_format_placeholder(secret_type), s)
     return s
+
+
+def register_custom_pattern(pattern: str, secret_type: str) -> None:
+    """Register a custom redaction pattern at runtime.
+
+    Used by policy/redaction.json loader. Pattern is compiled with default flags.
+    Raises re.error if the pattern is invalid.
+    """
+    _PATTERNS.append((re.compile(pattern), secret_type))
+
+
+def known_types() -> list[str]:
+    """Return the list of registered secret types (for policy debugging)."""
+    return sorted({t for _, t in _PATTERNS})
+
+
+__all__ = [
+    "redact",
+    "redact_args",
+    "redact_output",
+    "register_custom_pattern",
+    "known_types",
+]

@@ -1,16 +1,19 @@
 """Chain 3: non-interactive MCP JSON-RPC stdio proxy.
 
+v0.2.0 update: serves the catalog tools AND two new built-in tools:
+  - audit_query   (read recent JSONL audit entries)
+  - policy_list   (show the loaded command allowlist)
+
 The whole project exists because of this: interactive approval prompts on
 stdin corrupt the JSON-RPC stream with `^[[D` escape codes. Our proxy:
 
   1. Reads JSON-RPC messages line-by-line from stdin
-  2. Routes `tools/list` → returns catalog tools
+  2. Routes `tools/list` → returns catalog tools + audit_query + policy_list
   3. Routes `tools/call` → audit → allowlist → (approval queue) → backend
-  4. Writes responses to stdout
-  5. NEVER writes to stdin, NEVER prompts interactively, NEVER blocks on stdin
-
-The caller is responsible for piping us as the MCP server to a Copilot flavor.
-Approval decisions come from the HTTP API (approval.py), not stdin.
+  4. Routes `audit_query` → tail the audit log
+  5. Routes `policy_list` → summarize loaded policy
+  6. Writes responses to stdout
+  7. NEVER writes to stdin, NEVER prompts interactively, NEVER blocks on stdin
 """
 
 from __future__ import annotations
@@ -19,16 +22,36 @@ import json
 import logging
 import sys
 import time
-from typing import Any
+from typing import Any, Optional
 
 from gateway.approval import ApprovalQueue
 from gateway.audit import AuditLog
 from gateway.backend import run_filesystem, run_shell
 from gateway.catalog import Catalog
+from gateway.policy import Policy
 from gateway.redaction import redact_args
+from gateway.tools_extra import audit_query_tool, policy_list_tool
 from gateway.types import ApprovalRequest, AuditEntry, CallContext, Decision
 
 logger = logging.getLogger(__name__)
+
+
+# Built-in v0.2.0 tools that don't come from the catalog
+BUILTIN_TOOLS = {
+    "audit_query": {
+        "name": "audit_query",
+        "description": "Read the last N entries from the JSONL audit log (read-only).",
+        "args_schema": {
+            "limit": {"kind": "int", "description": "max entries to return (1-1000)"},
+            "decision": {"kind": "string", "description": "optional decision filter"},
+        },
+    },
+    "policy_list": {
+        "name": "policy_list",
+        "description": "Show the loaded v0.2.0 command allowlist policy.",
+        "args_schema": {},
+    },
+}
 
 
 class StdioProxy:
@@ -36,7 +59,7 @@ class StdioProxy:
 
     SERVER_INFO = {
         "name": "mcp-approval-gateway",
-        "version": "0.1.0",
+        "version": "0.2.0",
     }
 
     def __init__(
@@ -46,6 +69,7 @@ class StdioProxy:
         allowlist,  # gateway.allowlist.Allowlist — typed loosely to avoid import cycle
         approval_queue: ApprovalQueue,
         client_name: str = "stdio",
+        policy: Optional[Policy] = None,
     ) -> None:
         self.catalog = catalog
         self.audit = audit
@@ -53,6 +77,7 @@ class StdioProxy:
         self.approval_queue = approval_queue
         self.client_name = client_name
         self.sandbox = None  # injected optionally via set_sandbox()
+        self.policy = policy  # v0.2.0: command allowlist policy
 
     def set_sandbox(self, sandbox) -> None:
         """Attach a Sandbox for shell.exec isolation. Optional."""
@@ -132,6 +157,7 @@ class StdioProxy:
 
     def _handle_tools_list(self, msg_id: Any) -> str:
         tools = []
+        # catalog tools
         for spec in self.catalog.list():
             schema = self._args_to_json_schema(spec.args_schema)
             tools.append(
@@ -141,11 +167,56 @@ class StdioProxy:
                     "inputSchema": schema,
                 }
             )
+        # built-in v0.2.0 tools
+        for tool_name, spec in BUILTIN_TOOLS.items():
+            schema = self._args_to_json_schema(spec["args_schema"])
+            tools.append(
+                {
+                    "name": spec["name"],
+                    "description": spec["description"],
+                    "inputSchema": schema,
+                }
+            )
         return self._result_json(msg_id, {"tools": tools})
 
     def _handle_tools_call(self, msg_id: Any, params: dict) -> str:
         name = params.get("name", "")
         arguments = params.get("arguments") or {}
+
+        # Built-in tools (no audit/allowlist gate)
+        if name == "audit_query":
+            result = audit_query_tool(self.audit, arguments)
+            return self._result_json(msg_id, result)
+        if name == "policy_list":
+            result = policy_list_tool(self.policy)
+            return self._result_json(msg_id, result)
+
+        # Apply v0.2.0 command allowlist policy first (if loaded)
+        if self.policy is not None and self._is_shell_tool(name, arguments):
+            command = arguments.get("command", "")
+            args = self._shell_args(arguments)
+            denied, reason = self.policy.is_denied(command, args)
+            if denied:
+                self.audit.append_event(
+                    request_id="",
+                    client=self.client_name,
+                    tool=name,
+                    decision="BLOCKED",
+                    args_redacted={"command": command, "args": args, "policy_reason": reason},
+                    error=reason,
+                )
+                return self._error_json(msg_id, -32004, f"policy denied: {reason}")
+            allowed = self.policy.is_allowed(command, args)
+            if not allowed:
+                self.audit.append_event(
+                    request_id="",
+                    client=self.client_name,
+                    tool=name,
+                    decision="BLOCKED",
+                    args_redacted={"command": command, "args": args},
+                    error="not in command allowlist",
+                )
+                return self._error_json(msg_id, -32004, f"policy denied: '{command}' not in command allowlist")
 
         ctx = CallContext(
             client=self.client_name,
@@ -268,6 +339,23 @@ class StdioProxy:
 
     # ---------------- helpers ----------------
 
+    def _is_shell_tool(self, name: str, arguments: dict) -> bool:
+        """Return True if the call is going to run a shell command."""
+        if not name:
+            return False
+        if "command" in arguments:
+            return True
+        return False
+
+    def _shell_args(self, arguments: dict) -> list[str]:
+        """Best-effort: pull the tail of the command into args list."""
+        cmd = arguments.get("command", "")
+        if isinstance(cmd, list):
+            cmd_list = cmd
+        else:
+            cmd_list = [cmd] if isinstance(cmd, str) else []
+        return cmd_list[1:] if cmd_list else []
+
     def _args_to_json_schema(self, args_schema: dict) -> dict:
         if not args_schema:
             return {"type": "object", "properties": {}, "required": []}
@@ -319,6 +407,3 @@ def _result_text(result: Any) -> str:
     if isinstance(result, dict):
         return json.dumps(result, indent=2, default=str)
     return str(result)
-
-
-__all__ = ["StdioProxy"]
