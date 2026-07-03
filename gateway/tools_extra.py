@@ -45,19 +45,13 @@ def audit_query_tool(audit: Optional[AuditLog], args: dict) -> dict:
     if audit is None:
         return {"content": [{"type": "text", "text": "[]"}], "isError": False, "entries": []}
     entries = audit.tail(n=limit)
-    # entries may be list[AuditEntry] (from older API) or list[dict] (v0.2.0)
     serialized: list[dict[str, Any]] = []
     for e in entries:
-        if isinstance(e, dict):
-            d = {k: v for k, v in e.items() if not k.startswith("_")}
-        else:
-            d = {k: v for k, vars_dict in [("__dict__", getattr(e, "__dict__", {}))]
-                 for k, v in vars_dict.items() if not k.startswith("_")}
-        if decision_filter is not None:
-            if d.get("decision") == decision_filter:
-                serialized.append(d)
-        else:
-            serialized.append(d)
+        d = dict(e) if isinstance(e, dict) else dict(getattr(e, "__dict__", {}))
+        d = {k: v for k, v in d.items() if not k.startswith("_")}
+        if decision_filter is not None and d.get("decision") != decision_filter:
+            continue
+        serialized.append(d)
     text = json.dumps(serialized, default=str, indent=2)
     return {
         "content": [{"type": "text", "text": text}],

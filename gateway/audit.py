@@ -1,15 +1,21 @@
-"""v0.2.0: hash-chained JSONL audit log with fsync durability + output_hash.
+"""v0.2.1: hash-chained JSONL audit log with fsync durability + output_hash.
 
 Every write is fsync'd so the OS does not lose entries on crash/power loss.
 Each entry carries an output_hash = sha256(stdout+stderr) so downstream
 verifiers can detect tampered output WITHOUT storing the full content.
 
-Decision enum values (v0.2.0):
-  ALLOWED     — passed allowlist, executed without approval
-  BLOCKED     — denied by allowlist (deny-by-default or pattern match)
-  APPROVED    — was queued for approval, human granted, executed
-  TIMEOUT     — approval expired or sandbox timed out
-  ERROR       — backend raised or spawn failure
+Fail-closed: AuditLog.append() raises AuditWriteError on I/O failure. Callers
+MUST treat the audit log as security-critical and abort execution on failure.
+
+Decision enum (v0.2.1):
+  ALLOWED          — passed allowlist, executed without approval
+  BLOCKED          — denied by policy / deny pattern / catalog
+  APPROVED         — human granted approval, executed
+  APPROVE_PENDING  — queued for human decision
+  APPROVE_DENIED   — human denied the request
+  APPROVE_EXPIRED  — approval timed out
+  TIMEOUT          — sandbox exec timed out
+  ERROR            — backend raised or spawn failure
 """
 from __future__ import annotations
 
@@ -17,25 +23,14 @@ import hashlib
 import json
 import os
 import time as _time
-from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from gateway.types import AuditEntry
+from gateway.types import AuditEntry, AuditDecision
 
 
-class DecisionCode(str, Enum):
-    """v0.2.0 audit decision codes."""
-
-    ALLOWED = "ALLOWED"
-    BLOCKED = "BLOCKED"
-    APPROVED = "APPROVED"
-    TIMEOUT = "TIMEOUT"
-    ERROR = "ERROR"
-
-    def __str__(self) -> str:
-        # Python 3.12+ uses Enum.__str__ = 'Class.MEMBER'; we want the raw value
-        return self.value
+class AuditWriteError(RuntimeError):
+    """Raised when an audit entry cannot be persisted. Callers MUST fail-closed."""
 
 
 def compute_output_hash(stdout: str, stderr: str) -> str:
@@ -48,12 +43,7 @@ def compute_output_hash(stdout: str, stderr: str) -> str:
 
 
 class AuditLog:
-    """Append-only JSONL audit log with SHA-256 hash chain + fsync durability.
-
-    Each entry includes prev_hash = sha256(previous_entry.to_json()).
-    Every append() opens, writes, fsyncs, and closes — guaranteeing durability
-    even if the process crashes mid-call.
-    """
+    """Append-only JSONL audit log with SHA-256 hash chain + fsync durability."""
 
     def __init__(self, path: Path | str | None = None) -> None:
         self.path = Path(path) if path else None
@@ -75,13 +65,19 @@ class AuditLog:
                         self._last_hash = ""
 
     def append(self, entry: AuditEntry) -> str:
-        """Append an entry, fsync to disk. Returns its hash."""
+        """Append an entry, fsync to disk. Returns its hash.
+
+        Raises AuditWriteError if the entry cannot be persisted. Callers in
+        the security-critical path MUST treat this as a hard failure.
+        """
         entry.prev_hash = self._last_hash
         d = entry.__dict__.copy()
         d.pop("entry_hash", None)
         canonical = json.dumps(d, sort_keys=True, default=str)
         entry.entry_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-        if self.path:
+        if self.path is None:
+            raise AuditWriteError("AuditLog has no path configured; cannot persist entry")
+        try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as f:
                 f.write(entry.to_json() + "\n")
@@ -90,6 +86,8 @@ class AuditLog:
                     os.fsync(f.fileno())
                 except (OSError, AttributeError):
                     pass
+        except OSError as exc:
+            raise AuditWriteError(f"failed to persist audit entry: {exc}") from exc
         self._last_hash = entry.entry_hash
         return entry.entry_hash
 
@@ -98,7 +96,7 @@ class AuditLog:
         request_id: str,
         client: str,
         tool: str,
-        decision: DecisionCode | str,
+        decision: AuditDecision | str,
         args_redacted: dict[str, Any],
         *,
         result_summary: str | None = None,
@@ -109,23 +107,33 @@ class AuditLog:
         approver: str | None = None,
         timestamp: float | None = None,
     ) -> str:
-        """Convenience: build + append a single entry in one call."""
+        """Convenience: build + append a single entry in one call.
+
+        `decision` accepts either an AuditDecision enum or a raw string;
+        raw strings are normalized through the enum so the audit log only
+        ever contains canonical decision codes.
+        """
+        if isinstance(decision, AuditDecision):
+            decision_str = decision.value
+        else:
+            try:
+                decision_str = AuditDecision(str(decision)).value
+            except ValueError:
+                decision_str = AuditDecision.ERROR.value
         entry = AuditEntry(
             ts=timestamp if timestamp is not None else _time.time(),
             request_id=request_id,
             client=client,
             tool=tool,
-            decision=str(decision),
+            decision=decision_str,
             args_redacted=args_redacted,
             result_summary=result_summary,
             error=error,
             duration_ms=duration_ms,
             approval_id=approval_id,
+            approver=approver,
+            output_hash=output_hash,
         )
-        if output_hash is not None:
-            setattr(entry, "output_hash", output_hash)
-        if approver is not None:
-            setattr(entry, "approver", approver)
         return self.append(entry)
 
     def tail(self, n: int = 20) -> list[dict[str, Any]]:
@@ -164,4 +172,14 @@ class AuditLog:
         return True, count
 
 
-__all__ = ["AuditLog", "DecisionCode", "compute_output_hash"]
+# Back-compat alias for the v0.2.0 enum name (tests + downstream still import it).
+DecisionCode = AuditDecision
+
+
+__all__ = [
+    "AuditLog",
+    "AuditDecision",
+    "AuditWriteError",
+    "DecisionCode",
+    "compute_output_hash",
+]

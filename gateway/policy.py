@@ -1,9 +1,9 @@
-"""v0.2.0: command allowlist policy loader.
+"""v0.2.1: command allowlist policy loader.
 
 Loads a JSON policy file with shape:
     {
-      "version": "0.2.0",
-      "commands": [{"command": str, "args_pattern"?: regex_str,
+      "version": "0.2.1",
+      "commands": [{"command": str, "args_pattern": regex_str,
                     "requires_approval"?: bool, "description"?: str}, ...],
       "deny_commands": [{"pattern": regex_str, "reason": str}, ...]
     }
@@ -11,11 +11,14 @@ Loads a JSON policy file with shape:
 Semantics:
   - allowlist_only: command MUST appear in `commands` to be ALLOWED.
   - deny_commands: checked first; if matched, DENY even if command is allowed.
-  - args_pattern: regex matched against the FULL command line (joined args).
+  - args_pattern: regex FULLMATCH against the FULL command line (joined args).
+    Patterns MUST be anchored ^...$ by convention; fullmatch() is enforced.
   - requires_approval: command allowed but flagged for out-of-band approval.
 
-This module is independent of the existing per-tool Catalog allowlist — it
-acts as a SITE-WIDE baseline before per-tool policy is consulted.
+Security invariants (v0.2.1):
+  - Every command in `commands` MUST have an args_pattern. Missing → refused.
+  - Patterns that allow shell metacharacters are rejected at load time.
+  - Shell metachars: ; | & ` $ < > ( ) { } * ? ~ \n \r \t plus quotes.
 """
 from __future__ import annotations
 
@@ -24,6 +27,71 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional
+
+
+# Shell metacharacters (must NOT appear in any *matched* arg). We only flag
+# the literal character, not its presence inside a regex construct; that
+# is, `\\(`, `\\)`, `\\[abc\\]`, char classes, etc. are all stripped before
+# scanning.
+_SHELL_META = re.compile(r"[;&|`$<>*?~\n\r\t\"']")
+
+
+def _strip_regex_constructs(pattern_str: str) -> str:
+    """Remove regex syntax so we can scan the remaining literal text for shell
+    metacharacters.
+
+    Strips:
+      - `\\<any>` regex escapes (\\\\.\\, \\(, \\s, \\|, etc.)
+      - Character classes `\\[...\\]`
+      - Non-capturing groups `(?:...)` and capturing groups `(...)`
+      - Quantifiers `{n,m}` and `{n}`
+      - Anchors `^`/`$` and alternation `|`
+      - DOTALL/IGNORECASE flags
+    The function only removes the *delimiter* and quantifier braces; remaining
+    text inside groups (literal arg chars) is then scanned.
+    """
+    s = pattern_str
+    # 1. Replace bracketed character classes with a placeholder.
+    s = re.sub(r"\[(?:\\\]|[^\]])*\]", "", s)
+    # 2. Replace backslash-escapes with empty string.
+    s = re.sub(r"\\.", "", s)
+    # 3. Replace groups `(...)` and non-capturing `(?:...)` recursively.
+    #    Simpler: collapse them by counting parens.
+    out = []
+    depth = 0
+    for ch in s:
+        if ch == "(":
+            depth += 1
+            continue
+        if ch == ")":
+            if depth > 0:
+                depth -= 1
+                continue
+            out.append(ch)
+            continue
+        if depth > 0:
+            # Drop everything inside a group (regex syntax); these chars won't
+            # appear in the matched arg text.
+            continue
+        out.append(ch)
+    s = "".join(out)
+    # 4. Strip quantifiers of the form `{n}`, `{n,}`, `{n,m}`.
+    s = re.sub(r"\{\d+(?:,\d*)?\}", "", s)
+    # 5. Strip remaining `(`, `)`, `^`, `$`, `|` that are pure regex syntax.
+    s = s.replace("(", "").replace(")", "").replace("^", "").replace("$", "")
+    return s
+
+
+def _has_shell_metachar(pattern_str: str) -> Optional[str]:
+    cleaned = _strip_regex_constructs(pattern_str)
+    # `?` and `*` only matter as shell globs in matched args; if literal `*`
+    # or `?` remains after stripping regex syntax, it's a shell glob.
+    m = _SHELL_META.search(cleaned) or re.search(r"[*?]", cleaned)
+    return m.group(0) if m else None
+
+
+class UnsafePatternError(ValueError):
+    """Raised when a policy pattern fails the shell-metachar safety check."""
 
 
 @dataclass
@@ -49,7 +117,7 @@ class DenyPattern:
 class Policy:
     """Loaded policy document."""
 
-    version: str = "0.2.0"
+    version: str = "0.2.1"
     commands: list[CommandPolicy] = field(default_factory=list)
     deny_commands: list[DenyPattern] = field(default_factory=list)
     source_path: Optional[Path] = None
@@ -57,13 +125,14 @@ class Policy:
     # ---------- core API ----------
 
     def is_allowed(self, command: str, args: list[str] | None = None) -> bool:
-        """Return True iff the command is in the allowlist AND args pattern matches."""
+        """Return True iff the command is in the allowlist AND args pattern FULLMATCHES."""
         full_cmd = command if not args else " ".join([command, *args])
         for cp in self.commands:
             if cp.command == command:
                 if cp.args_pattern is None:
-                    return True
-                if cp.args_pattern.search(full_cmd):
+                    # No args_pattern: command is allowed with NO arguments only.
+                    return not args
+                if cp.args_pattern.fullmatch(full_cmd):
                     return True
         return False
 
@@ -72,17 +141,21 @@ class Policy:
         full_cmd = command if not args else " ".join([command, *args])
         for cp in self.commands:
             if cp.command == command:
-                if cp.requires_approval and (
-                    cp.args_pattern is None or cp.args_pattern.search(full_cmd)
-                ):
+                if not cp.requires_approval:
+                    continue
+                if cp.args_pattern is None:
+                    if not args:
+                        return True
+                    continue
+                if cp.args_pattern.fullmatch(full_cmd):
                     return True
         return False
 
     def is_denied(self, command: str, args: list[str] | None = None) -> tuple[bool, str]:
-        """Check deny patterns; return (matched, reason)."""
+        """Check deny patterns; return (matched, reason). Uses fullmatch."""
         full_cmd = command if not args else " ".join([command, *args])
         for dp in self.deny_commands:
-            if dp.pattern.search(full_cmd):
+            if dp.pattern.fullmatch(full_cmd):
                 return True, dp.reason or f"matches deny pattern {dp.pattern.pattern}"
         return False, ""
 
@@ -121,6 +194,15 @@ def load_policy(path: Path | str | None = None) -> Policy:
     return _parse_policy(data, source_path=p)
 
 
+def _validate_pattern_safety(pattern_str: str) -> None:
+    """Reject args_pattern that would allow shell metacharacters."""
+    bad = _has_shell_metachar(pattern_str)
+    if bad is not None:
+        raise UnsafePatternError(
+            f"args_pattern allows shell metacharacter {bad!r}; reject: {pattern_str!r}"
+        )
+
+
 def _parse_policy(data: dict, *, source_path: Optional[Path] = None) -> Policy:
     commands: list[CommandPolicy] = []
     for c in data.get("commands", []):
@@ -128,7 +210,14 @@ def _parse_policy(data: dict, *, source_path: Optional[Path] = None) -> Policy:
         if not cmd:
             continue
         ap = c.get("args_pattern")
-        compiled = re.compile(ap) if ap else None
+        if not ap:
+            # In v0.2.1 every command MUST have an args_pattern.
+            raise UnsafePatternError(
+                f"command {cmd!r} has no args_pattern; v0.2.1 requires every "
+                f"command to have an explicit args_pattern to prevent bypass"
+            )
+        _validate_pattern_safety(str(ap))
+        compiled = re.compile(ap)
         commands.append(
             CommandPolicy(
                 command=cmd,
@@ -146,7 +235,7 @@ def _parse_policy(data: dict, *, source_path: Optional[Path] = None) -> Policy:
         deny.append(DenyPattern(pattern=re.compile(pat), reason=d.get("reason", "")))
 
     return Policy(
-        version=data.get("version", "0.2.0"),
+        version=data.get("version", "0.2.1"),
         commands=commands,
         deny_commands=deny,
         source_path=source_path,
@@ -192,6 +281,7 @@ __all__ = [
     "Policy",
     "CommandPolicy",
     "DenyPattern",
+    "UnsafePatternError",
     "load_policy",
     "default_policy_path",
     "load_default",

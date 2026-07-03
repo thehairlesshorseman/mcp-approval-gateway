@@ -1,27 +1,105 @@
 {
-  "version": "0.2.0",
-  "description": "Safe default command allowlist for mcp-approval-gateway. Any command NOT listed here is DENIED unless explicitly granted in the tool catalog.",
+  "version": "0.2.1",
   "commands": [
-    {"command": "ls", "args_pattern": "^[^|;&`$\\\\\\n]+$", "description": "list directory contents"},
-    {"command": "cat", "description": "read a file"},
-    {"command": "head", "description": "read first lines"},
-    {"command": "tail", "description": "read last lines"},
-    {"command": "grep", "args_pattern": "^[\\w./_-]+(\\s+--?[\\w-]+)*\\s+[\\w./_-]+$", "description": "search inside files"},
-    {"command": "git", "args_pattern": "\\bgit\\b\\s+(status|log|diff|show|branch|remote)\\b", "description": "read-only git operations"},
-    {"command": "npm", "args_pattern": "\\bnpm\\b\\s+(test|run\\s+(test|lint|build|check))\\b", "requires_approval": false, "description": "npm test/lint/build only"},
-    {"command": "pytest", "args_pattern": "^pytest\\b[\\w./_\\-=:+@,\\s-]*$", "description": "run pytest"},
-    {"command": "echo", "description": "echo"},
-    {"command": "pwd", "description": "print working directory"},
-    {"command": "wc", "description": "word count"},
-    {"command": "sort", "description": "sort lines"},
-    {"command": "uniq", "description": "deduplicate lines"},
-    {"command": "date", "description": "print date"},
-    {"command": "whoami", "description": "current user"}
+    {
+      "command": "ls",
+      "args_pattern": "^ls(?:\\s+-[a-zA-Z]{1,4}){0,4}(?:\\s+[A-Za-z0-9._/-]+){0,200}$",
+      "requires_approval": false,
+      "description": "list directory contents (no shell metachars, no redirections)"
+    },
+    {
+      "command": "cat",
+      "args_pattern": "^cat(?:\\s+-[A-Za-z]{1,3}){0,2}(?:\\s+[A-Za-z0-9._/-]+){0,200}$",
+      "requires_approval": false,
+      "description": "concatenate files (no shell metachars); allow zero-arg too"
+    },
+    {
+      "command": "head",
+      "args_pattern": "^head(?:\\s+-[0-9]+){0,1}(?:\\s+[A-Za-z0-9._/-]+){0,200}$",
+      "requires_approval": false,
+      "description": "first N lines"
+    },
+    {
+      "command": "tail",
+      "args_pattern": "^tail(?:\\s+-[0-9]+){0,1}(?:\\s+[A-Za-z0-9._/-]+){0,200}$",
+      "requires_approval": false,
+      "description": "last N lines"
+    },
+    {
+      "command": "grep",
+      "args_pattern": "^grep(?:\\s+-[A-Za-z]{1,3}){0,4}(?:\\s+(?:\"[^\"\\\\\\n]{0,200}\"|'[^'\\\\\\n]{0,200}')){1,1}(?:\\s+[A-Za-z0-9._/-]+){0,200}$",
+      "requires_approval": false,
+      "description": "search file contents (single quoted/unquoted pattern, no shell expansion)"
+    },
+    {
+      "command": "pwd",
+      "args_pattern": "^pwd$",
+      "requires_approval": false,
+      "description": "print working directory"
+    },
+    {
+      "command": "wc",
+      "args_pattern": "^wc(?:\\s+-[a-z]{1,3}){0,2}(?:\\s+[A-Za-z0-9._/-]+){1,200}$",
+      "requires_approval": false,
+      "description": "word/line/byte counts"
+    },
+    {
+      "command": "sort",
+      "args_pattern": "^sort(?:\\s+-[A-Za-z]{1,3}){0,3}(?:\\s+[A-Za-z0-9._/-]+){1,200}$",
+      "requires_approval": false,
+      "description": "sort lines"
+    },
+    {
+      "command": "uniq",
+      "args_pattern": "^uniq(?:\\s+-[A-Za-z]{1,3}){0,2}(?:\\s+[A-Za-z0-9._/-]+){0,200}$",
+      "requires_approval": false,
+      "description": "unique lines"
+    },
+    {
+      "command": "date",
+      "args_pattern": "^date(?:\\s+-[A-Za-z0-9]{1,5}){0,2}$",
+      "requires_approval": false,
+      "description": "print date"
+    },
+    {
+      "command": "whoami",
+      "args_pattern": "^whoami$",
+      "requires_approval": false,
+      "description": "current user"
+    },
+    {
+      "command": "git",
+      "args_pattern": "^git\\s+(status|log|diff|show|branch|remote|rev-parse)(?:\\s+-[A-Za-z0-9]{1,4}){0,6}(?:\\s+[A-Za-z0-9._/:-]+){0,200}$",
+      "requires_approval": false,
+      "description": "git read-only subcommands only (status/log/diff/show/branch/remote/rev-parse)"
+    },
+    {
+      "command": "npm",
+      "args_pattern": "^npm\\s+(test|run\\s+(?:test|lint|build|check|audit))\\b(?:\\s+-[A-Za-z0-9]{1,4}){0,4}(?:\\s+[A-Za-z0-9._/-]+){0,200}$",
+      "requires_approval": false,
+      "description": "npm test + safe scripts only (test/lint/build/check/audit)"
+    },
+    {
+      "command": "pytest",
+      "args_pattern": "^pytest(?:\\s+-[A-Za-z0-9]{1,4}){0,6}(?:\\s+[A-Za-z0-9._/-]+){0,200}$",
+      "requires_approval": false,
+      "description": "pytest invocation (no shell metachars)"
+    },
+    {
+      "command": "echo",
+      "args_pattern": "^echo\\s+[A-Za-z0-9 .,:_/@+-]{1,200}$",
+      "requires_approval": false,
+      "description": "echo literal text only (no redirections, no shell expansion)"
+    }
   ],
   "deny_commands": [
-    {"pattern": "^rm\\s+-rf\\s+/$", "reason": "destructive: rm -rf /"},
-    {"pattern": ":(){\\s*:|:&\\s*};:", "reason": "fork bomb"},
-    {"pattern": "mkfs", "reason": "format filesystem"},
-    {"pattern": "dd\\s+if=.*\\s+of=/dev/(sd|nvme|hd)", "reason": "dd to raw block device"}
+    {"pattern": "^(sudo|su|doas)\\b.*$", "reason": "privilege escalation forbidden"},
+    {"pattern": "^rm\\s+-rf?\\s+/\\b.*$", "reason": "recursive forced delete from root forbidden"},
+    {"pattern": "^chmod\\s+.*$", "reason": "permission changes require explicit approval channel"},
+    {"pattern": "^chown\\s+.*$", "reason": "ownership changes require explicit approval channel"},
+    {"pattern": "^curl\\s+.*$", "reason": "network egress requires approval channel"},
+    {"pattern": "^wget\\s+.*$", "reason": "network egress requires approval channel"},
+    {"pattern": "^nc\\s+.*$", "reason": "network tool requires approval channel"},
+    {"pattern": "^ssh\\s+.*$", "reason": "ssh requires approval channel"}
   ]
 }

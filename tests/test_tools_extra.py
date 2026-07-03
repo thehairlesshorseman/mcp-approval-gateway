@@ -155,7 +155,7 @@ def test_policy_list_with_default_policy(tmp_path: Path) -> None:
     )
     out = json.loads(line)
     p = out["result"]["policy"]
-    assert p["version"] == "0.2.0"
+    assert p["version"] == "0.2.1"
     assert any(c["command"] == "ls" for c in p["commands"])
 
 

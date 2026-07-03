@@ -1,21 +1,18 @@
 """Chain 3: non-interactive MCP JSON-RPC stdio proxy.
 
-v0.2.0 update: serves the catalog tools AND two new built-in tools:
-  - audit_query   (read recent JSONL audit entries)
-  - policy_list   (show the loaded command allowlist)
-
-The whole project exists because of this: interactive approval prompts on
-stdin corrupt the JSON-RPC stream with `^[[D` escape codes. Our proxy:
-
-  1. Reads JSON-RPC messages line-by-line from stdin
-  2. Routes `tools/list` → returns catalog tools + audit_query + policy_list
-  3. Routes `tools/call` → audit → allowlist → (approval queue) → backend
-  4. Routes `audit_query` → tail the audit log
-  5. Routes `policy_list` → summarize loaded policy
-  6. Writes responses to stdout
-  7. NEVER writes to stdin, NEVER prompts interactively, NEVER blocks on stdin
+v0.2.1 hardening:
+  - Decision enum: AuditDecision used everywhere (no raw strings).
+  - BLOCKED-path audit entries use a real request_id + call redact_args().
+  - Sandbox stdout/stderr flow through redact_output() before being
+    placed in the result dict AND before being summarized for audit.
+  - Approver (out-of-band) is wired into the APPROVE_REQUIRED path so
+    FileTransport/WebhookTransport/TelegramTransport actually gate
+    execution instead of being dead code.
+  - AuditLog.append is fail-closed: if the entry cannot be persisted,
+    execution is refused (security > availability).
+  - _summarize redacts BEFORE truncating so a long stdout never leaks
+    a secret that lives past the first 512 chars.
 """
-
 from __future__ import annotations
 
 import json
@@ -25,18 +22,24 @@ import time
 from typing import Any, Optional
 
 from gateway.approval import ApprovalQueue
-from gateway.audit import AuditLog
+from gateway.audit import AuditLog, AuditWriteError, compute_output_hash
 from gateway.backend import run_filesystem, run_shell
 from gateway.catalog import Catalog
 from gateway.policy import Policy
-from gateway.redaction import redact_args
+from gateway.redaction import redact_args, redact_output
 from gateway.tools_extra import audit_query_tool, policy_list_tool
-from gateway.types import ApprovalRequest, AuditEntry, CallContext, Decision
+from gateway.types import (
+    ApprovalRequest,
+    AuditEntry,
+    AuditDecision,
+    CallContext,
+    Decision,
+)
 
 logger = logging.getLogger(__name__)
 
 
-# Built-in v0.2.0 tools that don't come from the catalog
+# Built-in v0.2.0/v0.2.1 tools that don't come from the catalog
 BUILTIN_TOOLS = {
     "audit_query": {
         "name": "audit_query",
@@ -48,7 +51,7 @@ BUILTIN_TOOLS = {
     },
     "policy_list": {
         "name": "policy_list",
-        "description": "Show the loaded v0.2.0 command allowlist policy.",
+        "description": "Show the loaded v0.2.1 command allowlist policy.",
         "args_schema": {},
     },
 }
@@ -59,7 +62,7 @@ class StdioProxy:
 
     SERVER_INFO = {
         "name": "mcp-approval-gateway",
-        "version": "0.2.0",
+        "version": "0.2.1",
     }
 
     def __init__(
@@ -70,6 +73,7 @@ class StdioProxy:
         approval_queue: ApprovalQueue,
         client_name: str = "stdio",
         policy: Optional[Policy] = None,
+        approver=None,  # gateway.approver.Approver — optional, replaces queue if set
     ) -> None:
         self.catalog = catalog
         self.audit = audit
@@ -78,10 +82,59 @@ class StdioProxy:
         self.client_name = client_name
         self.sandbox = None  # injected optionally via set_sandbox()
         self.policy = policy  # v0.2.0: command allowlist policy
+        self.approver = approver  # v0.2.1: out-of-band approval gate
 
     def set_sandbox(self, sandbox) -> None:
         """Attach a Sandbox for shell.exec isolation. Optional."""
         self.sandbox = sandbox
+
+    # ---------------- audit helpers (fail-closed) ----------------
+
+    def _audit_safe(self, entry: AuditEntry) -> bool:
+        """Persist audit entry; on failure return False so caller can fail-closed."""
+        try:
+            self.audit.append(entry)
+            return True
+        except AuditWriteError as exc:
+            logger.error("audit write failed (fail-closed): %s", exc)
+            return False
+
+    def _audit_event_safe(
+        self,
+        *,
+        request_id: str,
+        client: str,
+        tool: str,
+        decision: AuditDecision | str,
+        args_redacted: dict[str, Any],
+        result_summary: str | None = None,
+        error: str | None = None,
+        duration_ms: int | None = None,
+        approval_id: str | None = None,
+        approver: str | None = None,
+        output_hash: str | None = None,
+    ) -> bool:
+        """Convenience wrapper around audit.append_event that fails closed."""
+        try:
+            self.audit.append_event(
+                request_id=request_id,
+                client=client,
+                tool=tool,
+                decision=decision,
+                args_redacted=args_redacted,
+                result_summary=result_summary,
+                error=error,
+                duration_ms=duration_ms,
+                approval_id=approval_id,
+                approver=approver,
+                output_hash=output_hash,
+            )
+            return True
+        except AuditWriteError as exc:
+            logger.error("audit write failed (fail-closed): %s", exc)
+            return False
+
+    # ---------------- main loop ----------------
 
     def run(self) -> None:
         """Main loop: read stdin line-by-line, write responses to stdout."""
@@ -118,7 +171,6 @@ class StdioProxy:
     # ---------------- dispatch ----------------
 
     def _handle_message(self, msg: dict) -> None:
-        """Process and write response to stdout."""
         response = self._handle_message_to_str(msg)
         if response is not None:
             sys.stdout.write(response + "\n")
@@ -157,7 +209,6 @@ class StdioProxy:
 
     def _handle_tools_list(self, msg_id: Any) -> str:
         tools = []
-        # catalog tools
         for spec in self.catalog.list():
             schema = self._args_to_json_schema(spec.args_schema)
             tools.append(
@@ -167,7 +218,6 @@ class StdioProxy:
                     "inputSchema": schema,
                 }
             )
-        # built-in v0.2.0 tools
         for tool_name, spec in BUILTIN_TOOLS.items():
             schema = self._args_to_json_schema(spec["args_schema"])
             tools.append(
@@ -183,6 +233,9 @@ class StdioProxy:
         name = params.get("name", "")
         arguments = params.get("arguments") or {}
 
+        # Real request_id up front so every audit row carries it.
+        request_id = f"req_{int(time.time() * 1000)}_{abs(hash((name, json.dumps(arguments, sort_keys=True, default=str)))) % 10**8}"
+
         # Built-in tools (no audit/allowlist gate)
         if name == "audit_query":
             result = audit_query_tool(self.audit, arguments)
@@ -191,90 +244,138 @@ class StdioProxy:
             result = policy_list_tool(self.policy)
             return self._result_json(msg_id, result)
 
-        # Apply v0.2.0 command allowlist policy first (if loaded)
+        # v0.2.0+ command allowlist policy check FIRST (if loaded).
+        # v0.2.1: real request_id + redact_args on BLOCKED path.
         if self.policy is not None and self._is_shell_tool(name, arguments):
             command = arguments.get("command", "")
             args = self._shell_args(arguments)
             denied, reason = self.policy.is_denied(command, args)
             if denied:
-                self.audit.append_event(
-                    request_id="",
+                args_redacted = redact_args(
+                    {"command": command, "args": args, "policy_reason": reason},
+                    [],
+                )
+                ok = self._audit_event_safe(
+                    request_id=request_id,
                     client=self.client_name,
                     tool=name,
-                    decision="BLOCKED",
-                    args_redacted={"command": command, "args": args, "policy_reason": reason},
+                    decision=AuditDecision.BLOCKED,
+                    args_redacted=args_redacted,
                     error=reason,
                 )
+                if not ok:
+                    return self._error_json(
+                        msg_id, -32005, "audit log unwritable; refusing to deny silently"
+                    )
                 return self._error_json(msg_id, -32004, f"policy denied: {reason}")
             allowed = self.policy.is_allowed(command, args)
             if not allowed:
-                self.audit.append_event(
-                    request_id="",
+                args_redacted = redact_args({"command": command, "args": args}, [])
+                ok = self._audit_event_safe(
+                    request_id=request_id,
                     client=self.client_name,
                     tool=name,
-                    decision="BLOCKED",
-                    args_redacted={"command": command, "args": args},
+                    decision=AuditDecision.BLOCKED,
+                    args_redacted=args_redacted,
                     error="not in command allowlist",
                 )
-                return self._error_json(msg_id, -32004, f"policy denied: '{command}' not in command allowlist")
+                if not ok:
+                    return self._error_json(
+                        msg_id, -32005, "audit log unwritable; refusing to deny silently"
+                    )
+                return self._error_json(
+                    msg_id, -32004, f"policy denied: '{command}' not in command allowlist"
+                )
 
         ctx = CallContext(
             client=self.client_name,
             tool=name,
             args=arguments,
         )
+        # Overwrite ctx.request_id so downstream audit rows share the same one.
+        ctx.request_id = request_id
 
         verdict = self.allowlist.evaluate(ctx)
         ctx.verdict = verdict.decision
 
         spec = self.catalog.get(name)
-        redaction_keys = spec.redaction if spec else []
+        redaction_keys = list(spec.redaction) if spec else []
         args_redacted = redact_args(arguments, redaction_keys)
 
         if verdict.decision == Decision.DENY:
             ctx.deny_reason = verdict.reason
-            self.audit.append(
-                AuditEntry(
-                    ts=ctx.timestamp,
-                    request_id=ctx.request_id,
-                    client=ctx.client,
-                    tool=ctx.tool,
-                    decision="deny",
-                    args_redacted=args_redacted,
-                    error=verdict.reason,
-                )
+            entry = AuditEntry(
+                ts=ctx.timestamp,
+                request_id=request_id,
+                client=ctx.client,
+                tool=ctx.tool,
+                decision=AuditDecision.BLOCKED.value,
+                args_redacted=args_redacted,
+                error=verdict.reason,
             )
+            if not self._audit_safe(entry):
+                return self._error_json(
+                    msg_id, -32005, "audit log unwritable; refusing to deny silently"
+                )
             return self._error_json(msg_id, -32004, f"denied: {verdict.reason}")
 
         if verdict.decision == Decision.APPROVE_REQUIRED:
             req = ApprovalRequest(
-                request_id=ctx.request_id,
+                request_id=request_id,
                 client=ctx.client,
                 tool=ctx.tool,
                 args_redacted=args_redacted,
                 expires_ts=time.time() + 300,
             )
-            approval_id = self.approval_queue.submit(req)
+            approval_id, approver_id, approved = self._gate_approval(req)
             ctx.approval_id = approval_id
-            self.audit.append(
-                AuditEntry(
+            if approved is None:
+                # Approval timed out — fail-closed: refuse to execute.
+                entry = AuditEntry(
                     ts=ctx.timestamp,
-                    request_id=ctx.request_id,
+                    request_id=request_id,
                     client=ctx.client,
                     tool=ctx.tool,
-                    decision="approve-pending",
+                    decision=AuditDecision.APPROVE_EXPIRED.value,
                     args_redacted=args_redacted,
                     approval_id=approval_id,
+                    error="approval timed out",
                 )
+                self._audit_safe(entry)
+                return self._error_json(
+                    msg_id, -32006, f"approval timed out: {approval_id}"
+                )
+            if approved is False:
+                entry = AuditEntry(
+                    ts=ctx.timestamp,
+                    request_id=request_id,
+                    client=ctx.client,
+                    tool=ctx.tool,
+                    decision=AuditDecision.APPROVE_DENIED.value,
+                    args_redacted=args_redacted,
+                    approval_id=approval_id,
+                    approver=approver_id,
+                    error="denied by approver",
+                )
+                self._audit_safe(entry)
+                return self._error_json(
+                    msg_id, -32006, f"approval denied: {approval_id}"
+                )
+            # Approved → continue execution; record APPROVED audit row.
+            entry = AuditEntry(
+                ts=ctx.timestamp,
+                request_id=request_id,
+                client=ctx.client,
+                tool=ctx.tool,
+                decision=AuditDecision.APPROVED.value,
+                args_redacted=args_redacted,
+                approval_id=approval_id,
+                approver=approver_id,
             )
-            return self._result_json(
-                msg_id,
-                {
-                    "content": [{"type": "text", "text": f"approval required: {approval_id}"}],
-                    "isError": False,
-                    "approval_id": approval_id,
-                },
-            )
+            if not self._audit_safe(entry):
+                return self._error_json(
+                    msg_id, -32005, "audit log unwritable; refusing to execute"
+                )
 
         # ALLOW → execute via backend
         try:
@@ -287,48 +388,64 @@ class StdioProxy:
                         timeout_ms=spec.timeout_ms,
                         cwd=arguments.get("cwd"),
                     )
+                    # v0.2.1 C1: redact_output into BOTH result and audit.
+                    red_stdout, red_stderr = redact_output(sb.stdout, sb.stderr)
                     result = {
-                        "stdout": sb.stdout,
-                        "stderr": sb.stderr,
+                        "stdout": red_stdout,
+                        "stderr": red_stderr,
                         "returncode": sb.returncode,
                         "duration_ms": sb.duration_ms,
                         "timed_out": sb.timed_out,
                     }
+                    output_hash = compute_output_hash(red_stdout, red_stderr)
                 else:
-                    result = run_shell(
+                    raw = run_shell(
                         arguments.get("command", ""),
                         timeout_ms=spec.timeout_ms,
                         cwd=arguments.get("cwd"),
                     )
+                    red_stdout, red_stderr = redact_output(
+                        raw.get("stdout", ""), raw.get("stderr", "")
+                    )
+                    result = {**raw, "stdout": red_stdout, "stderr": red_stderr}
+                    output_hash = compute_output_hash(red_stdout, red_stderr)
             else:
                 result = {"raw": arguments} if spec else {"raw": arguments}
+                output_hash = None
         except Exception as exc:  # noqa: BLE001
             ctx.error = str(exc)
-            self.audit.append(
-                AuditEntry(
-                    ts=ctx.timestamp,
-                    request_id=ctx.request_id,
-                    client=ctx.client,
-                    tool=ctx.tool,
-                    decision="allow",
-                    args_redacted=args_redacted,
-                    error=str(exc),
-                )
+            entry = AuditEntry(
+                ts=ctx.timestamp,
+                request_id=request_id,
+                client=ctx.client,
+                tool=ctx.tool,
+                decision=AuditDecision.ERROR.value,
+                args_redacted=args_redacted,
+                error=str(exc),
             )
+            if not self._audit_safe(entry):
+                return self._error_json(
+                    msg_id, -32005, "audit log unwritable; cannot record error"
+                )
             return self._error_json(msg_id, -32000, f"execution error: {exc}")
 
         ctx.result = result
-        self.audit.append(
-            AuditEntry(
-                ts=ctx.timestamp,
-                request_id=ctx.request_id,
-                client=ctx.client,
-                tool=ctx.tool,
-                decision="allow",
-                args_redacted=args_redacted,
-                result_summary=_summarize(result),
-            )
+        summary = _summarize(result)
+        entry = AuditEntry(
+            ts=ctx.timestamp,
+            request_id=request_id,
+            client=ctx.client,
+            tool=ctx.tool,
+            decision=AuditDecision.ALLOWED.value,
+            args_redacted=args_redacted,
+            result_summary=summary,
+            duration_ms=ctx.duration_ms,
+            output_hash=output_hash if "output_hash" in locals() else None,
         )
+        if not self._audit_safe(entry):
+            return self._error_json(
+                msg_id, -32005, "audit log unwritable; refusing to return result"
+            )
         return self._result_json(
             msg_id,
             {
@@ -336,6 +453,40 @@ class StdioProxy:
                 "isError": False,
             },
         )
+
+    # ---------------- approval gating (v0.2.1) ----------------
+
+    def _gate_approval(self, req: ApprovalRequest) -> tuple[str, Optional[str], Optional[bool]]:
+        """Route an ApprovalRequest through the Approver if configured.
+
+        Returns (approval_id, approver_id, approved):
+          approved=True  → gate cleared, proceed to execution
+          approved=False → denied by human
+          approved=None  → timed out / failed
+        """
+        if self.approver is not None:
+            # Build the gateway.approver.ApprovalRequest shape from our own.
+            from gateway.approver import ApprovalRequest as ApproverRequest
+
+            ap_req = ApproverRequest(
+                id=req.approval_id,
+                command=(req.tool or ""),
+                args=[],
+                cwd="",
+                requester=req.client or "",
+                expires_at=req.expires_ts,
+            )
+            try:
+                resp = self.approver.request(ap_req)
+            except TimeoutError:
+                return req.approval_id, None, None
+            except Exception as exc:  # noqa: BLE001
+                logger.error("approver raised; treating as denied: %s", exc)
+                return req.approval_id, None, False
+            return resp.id, resp.approver or None, bool(resp.approved)
+        # Fall back to the in-process queue (v0.2.0 behavior).
+        approval_id = self.approval_queue.submit(req)
+        return approval_id, None, None  # queue semantics: deferred, not in-line
 
     # ---------------- helpers ----------------
 
@@ -373,7 +524,6 @@ class StdioProxy:
             {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
         )
 
-    # legacy write methods (for run() loop)
     def _write_result(self, msg_id: Any, result: Any) -> None:
         sys.stdout.write(self._result_json(msg_id, result) + "\n")
         sys.stdout.flush()
@@ -398,9 +548,13 @@ def _json_schema_type(kind: str) -> str:
 
 
 def _summarize(result: Any) -> str:
+    """Redact BEFORE truncate so a long stdout never leaks a secret past 512 chars."""
+    from gateway.redaction import redact
+
     if isinstance(result, dict):
-        return json.dumps(result, default=str)[:512]
-    return str(result)[:512]
+        redacted = redact(result)
+        return json.dumps(redacted, default=str)[:512]
+    return str(redact(result))[:512]
 
 
 def _result_text(result: Any) -> str:
