@@ -317,7 +317,7 @@ def _summarize(result: Any) -> str:
 
 def _result_text(result: Any) -> str:
     if isinstance(result, dict):
-        return json.dumps(result, indent=2, default=str)
+        return json.dumps(result, default=str)
     return str(result)
 
 
