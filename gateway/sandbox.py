@@ -8,6 +8,7 @@ Key hardening vs v0.1.0:
   - max_buffer_bytes: hard cap on combined stdout+stderr; truncation flagged.
   - Hard timeout via subprocess.Popen + signal/TerminateProcess.
 """
+
 from __future__ import annotations
 
 import os
@@ -83,9 +84,7 @@ class Sandbox:
         env: Optional[dict[str, str]] = None,
     ) -> SandboxResult:
         """Execute command with timeout + env scrub + cwd jail."""
-        effective_timeout_ms = (
-            timeout_ms if timeout_ms is not None else self.default_timeout_ms
-        )
+        effective_timeout_ms = timeout_ms if timeout_ms is not None else self.default_timeout_ms
         effective_cwd = cwd if cwd is not None else self.default_cwd
         effective_cwd = self._enforce_cwd(effective_cwd)
         effective_env = self._scrub_env(env)
@@ -134,9 +133,7 @@ class Sandbox:
         return {k: v for k, v in os.environ.items() if k in self.env_passthrough}
 
     def _cap_output(self, stdout: str, stderr: str) -> tuple[bool, int, str, str]:
-        out_bytes = len((stdout or "").encode("utf-8")) + len(
-            (stderr or "").encode("utf-8")
-        )
+        out_bytes = len((stdout or "").encode("utf-8")) + len((stderr or "").encode("utf-8"))
         if out_bytes <= self.max_buffer_bytes:
             return False, out_bytes, stdout or "", stderr or ""
         budget = self.max_buffer_bytes

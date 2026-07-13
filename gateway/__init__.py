@@ -24,6 +24,7 @@ Public surface:
 - Sandbox: subprocess isolation with timeouts + resource caps
 - StdioProxy: JSON-RPC over stdin/stdout, never prompts interactively
 """
+
 from gateway.allowlist import Allowlist
 from gateway.approval import ApprovalQueue
 from gateway.approver import (

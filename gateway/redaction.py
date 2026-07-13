@@ -6,6 +6,7 @@ SLACK, AWS, GOOGLE, JWT, PRIVATE_KEY, BEARER, ENV_VAR.
 
 Field-name based redaction uses bare [REDACTED] for clarity.
 """
+
 from __future__ import annotations
 
 import re

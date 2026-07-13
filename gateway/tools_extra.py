@@ -6,6 +6,7 @@ These read-only tools expose hardened-gateway internals to MCP clients:
 
 They never mutate state and are safe to expose in MCP tools/list.
 """
+
 from __future__ import annotations
 
 import json
@@ -19,10 +20,23 @@ AUDIT_QUERY_SCHEMA = {
     "type": "object",
     "properties": {
         "limit": {"type": "integer", "default": 50, "minimum": 1, "maximum": 1000},
-        "decision": {"type": "string", "enum": [
-            "allow", "deny", "approve-pending", "approve-granted", "approve-denied", "error",
-            "ALLOWED", "BLOCKED", "APPROVED", "TIMEOUT", "ERROR",
-        ], "default": None},
+        "decision": {
+            "type": "string",
+            "enum": [
+                "allow",
+                "deny",
+                "approve-pending",
+                "approve-granted",
+                "approve-denied",
+                "error",
+                "ALLOWED",
+                "BLOCKED",
+                "APPROVED",
+                "TIMEOUT",
+                "ERROR",
+            ],
+            "default": None,
+        },
     },
 }
 

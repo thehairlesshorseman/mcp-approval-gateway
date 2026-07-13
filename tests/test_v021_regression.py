@@ -6,11 +6,8 @@ security review can map directly to the original BLOCK verdict.
 
 from __future__ import annotations
 
-import io
 import json
 import os
-import tempfile
-from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -18,13 +15,11 @@ import pytest
 
 from gateway.audit import AuditEntry, AuditLog, AuditWriteError
 from gateway.policy import (
-    Policy,
     UnsafePatternError,
-    _has_shell_metachar,
     load_default,
     load_policy,
 )
-from gateway.redaction import redact, redact_args, redact_output
+from gateway.redaction import redact_args
 
 
 # ---------------------------------------------------------------------------
@@ -32,13 +27,14 @@ from gateway.redaction import redact, redact_args, redact_output
 # ---------------------------------------------------------------------------
 
 
-def test_c1_redact_output_strips_aws_key_from_response_and_audit(monkeypatch, tmp_path: Path) -> None:
+def test_c1_redact_output_strips_aws_key_from_response_and_audit(
+    monkeypatch, tmp_path: Path
+) -> None:
     """C1: A printenv-style output containing a fake AWS key must be redacted
     in BOTH the caller response and the audit entry."""
     from gateway.stdio import StdioProxy
     from gateway.allowlist import Allowlist
     from gateway.catalog import Catalog
-    from gateway.audit import AuditLog
     from gateway.approval import ApprovalQueue
 
     fake_aws = "AKIAIOSFODNN7EXAMPLE"
@@ -94,7 +90,7 @@ catalog:
             "method": "tools/call",
             "params": {
                 "name": "shell.echo",
-                    "arguments": {"command": "echo", "args": ["AKIAIOSFODNN7EXAMPLE"]},
+                "arguments": {"command": "echo", "args": ["AKIAIOSFODNN7EXAMPLE"]},
             },
         }
     )
@@ -266,9 +262,7 @@ def test_c4_pattern_requires_args_pattern(tmp_path: Path) -> None:
     """C4: every allowlisted command must have an args_pattern."""
     bad_policy = {
         "version": "0.2.1",
-        "commands": [
-            {"command": "echo", "requires_approval": False, "description": "no pattern"}
-        ],
+        "commands": [{"command": "echo", "requires_approval": False, "description": "no pattern"}],
         "deny_commands": [],
     }
     p = tmp_path / "bad.json"
@@ -301,7 +295,9 @@ def test_c4_shell_metachar_in_pattern_is_rejected(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_h5_blocked_path_uses_real_request_id_and_redacted_args(monkeypatch, tmp_path: Path) -> None:
+def test_h5_blocked_path_uses_real_request_id_and_redacted_args(
+    monkeypatch, tmp_path: Path
+) -> None:
     """H5: BLOCKED audit entry must have a real request_id and redacted args."""
     from gateway.stdio import StdioProxy
     from gateway.allowlist import Allowlist
@@ -411,9 +407,7 @@ def test_h7_webhook_outbound_carries_hmac_header():
     import urllib.request as ur
     from gateway.approver import WebhookTransport, ApprovalRequest
 
-    wt = WebhookTransport(
-        url="https://example.com/hook", secret="topsecret"
-    )
+    wt = WebhookTransport(url="https://example.com/hook", secret="topsecret")
     captured = {}
 
     def fake_urlopen(req, timeout=None):
@@ -427,9 +421,7 @@ def test_h7_webhook_outbound_carries_hmac_header():
         r.__exit__ = lambda self, *a: False
         return r
 
-    req_obj = ApprovalRequest(
-        id="req-1", command="echo", args=["a"], cwd="/tmp", requester="r"
-    )
+    req_obj = ApprovalRequest(id="req-1", command="echo", args=["a"], cwd="/tmp", requester="r")
     with patch.object(ur, "urlopen", side_effect=fake_urlopen):
         wt.submit(req_obj)
 
@@ -437,6 +429,7 @@ def test_h7_webhook_outbound_carries_hmac_header():
     sig_header = captured["headers"].get("X-mcp-gateway-signature", "")
     assert sig_header.startswith("sha256=")
     assert len(sig_header) > len("sha256=")
+
 
 def test_h7_webhook_ssrf_guard_blocks_private_ips(monkeypatch):
     """H7: SSRF guard must refuse private/loopback IPs when strict mode is on."""
@@ -458,7 +451,8 @@ def test_h7_webhook_ssrf_guard_blocks_loopback(monkeypatch):
 
 def test_h7_webhook_response_rejects_bad_signature_or_id_mismatch():
     """H7: verify_response must return None when signature fails or id mismatches."""
-    import hmac, hashlib
+    import hmac
+    import hashlib
     from gateway.approver import WebhookTransport
 
     wt = WebhookTransport(url="https://example.com/hook", secret="topsecret")
@@ -485,15 +479,14 @@ def test_h8_file_transport_creates_0o600_and_request_id_bound(tmp_path: Path) ->
 
     d = tmp_path / "approvals"
     ft = FileTransport(directory=d)
-    req_obj = ApprovalRequest(
-        id="myrid-123", command="echo", args=["x"], cwd="/tmp", requester="r"
-    )
+    req_obj = ApprovalRequest(id="myrid-123", command="echo", args=["x"], cwd="/tmp", requester="r")
     ft.submit(req_obj)
     # File should be exactly <request_id>.request.json
     f = d / "myrid-123.request.json"
     assert f.exists()
     # POSIX 0o600 enforcement: Windows ignores mode bits, so only assert on POSIX.
     import sys as _sys
+
     if _sys.platform != "win32":
         mode = f.stat().st_mode & 0o777
         assert mode == 0o600, f"expected 0o600, got {oct(mode)}"
@@ -643,7 +636,6 @@ def test_m13_audit_entry_has_real_fields_not_setattr():
 def test_m13_audit_query_returns_clean_structure(tmp_path: Path) -> None:
     """M13: audit_query must return a clean list (no nested redundant comprehensions)."""
     from gateway.tools_extra import audit_query_tool
-    from gateway.audit import AuditLog
 
     log = AuditLog(tmp_path / "audit.jsonl")
     e = AuditEntry(

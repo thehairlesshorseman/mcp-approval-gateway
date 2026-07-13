@@ -3,13 +3,12 @@
 Covers: DecisionCode enum, compute_output_hash, append_event convenience,
 fsync durability, hash chain verify, tail reader.
 """
+
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
-import pytest
 
 from gateway.audit import AuditLog, DecisionCode, compute_output_hash
 from gateway.types import AuditEntry
@@ -133,12 +132,18 @@ def test_hash_chain_detects_tampering(tmp_path: Path) -> None:
     log_path = tmp_path / "chain.jsonl"
     audit = AuditLog(log_path)
     audit.append_event(
-        request_id="r1", client="c", tool="t",
-        decision=DecisionCode.ALLOWED, args_redacted={},
+        request_id="r1",
+        client="c",
+        tool="t",
+        decision=DecisionCode.ALLOWED,
+        args_redacted={},
     )
     audit.append_event(
-        request_id="r2", client="c", tool="t",
-        decision=DecisionCode.ALLOWED, args_redacted={"tampered": True},
+        request_id="r2",
+        client="c",
+        tool="t",
+        decision=DecisionCode.ALLOWED,
+        args_redacted={"tampered": True},
     )
     # tamper: flip decision on entry 1 (preserve its entry_hash)
     lines = log_path.read_text().strip().splitlines()
@@ -158,8 +163,11 @@ def test_tail_returns_last_n(tmp_path: Path) -> None:
     audit = AuditLog(log_path)
     for i in range(10):
         audit.append_event(
-            request_id=f"r{i}", client="c", tool="t",
-            decision=DecisionCode.ALLOWED, args_redacted={"i": i},
+            request_id=f"r{i}",
+            client="c",
+            tool="t",
+            decision=DecisionCode.ALLOWED,
+            args_redacted={"i": i},
         )
     tail = audit.tail(n=3)
     assert len(tail) == 3
@@ -177,8 +185,11 @@ def test_tail_missing_file_returns_empty(tmp_path: Path) -> None:
 def test_verify_empty_log(tmp_path: Path) -> None:
     audit = AuditLog(tmp_path / "empty.jsonl")
     audit.append_event(
-        request_id="r0", client="c", tool="t",
-        decision=DecisionCode.BLOCKED, args_redacted={},
+        request_id="r0",
+        client="c",
+        tool="t",
+        decision=DecisionCode.BLOCKED,
+        args_redacted={},
     )
     # wipe file
     (tmp_path / "empty.jsonl").write_text("")

@@ -1,11 +1,11 @@
 """v0.2.0: approver + transports tests."""
+
 from __future__ import annotations
 
 import json
 import threading
 import time
 from pathlib import Path
-from typing import Optional
 
 import pytest
 
@@ -18,7 +18,6 @@ from gateway.approver import (
     TelegramTransport,
     WebhookTransport,
 )
-from gateway.types import ApprovalRequest
 
 
 @pytest.fixture
@@ -29,8 +28,13 @@ def tmp_store(tmp_path: Path) -> Path:
 def test_file_transport_writes_request(tmp_path: Path) -> None:
     ft = FileTransport(tmp_path / "approvals")
     p = ApprovalRequestPayload(
-        id="abc", command="rm", args=["-rf", "/"], cwd="/tmp",
-        requester="alice", expires_at=time.time() + 60, tool="shell.exec",
+        id="abc",
+        command="rm",
+        args=["-rf", "/"],
+        cwd="/tmp",
+        requester="alice",
+        expires_at=time.time() + 60,
+        tool="shell.exec",
     )
     ft.request(p)
     path = tmp_path / "approvals" / "abc.request.json"
@@ -42,8 +46,14 @@ def test_file_transport_writes_request(tmp_path: Path) -> None:
 
 def test_file_transport_decide_writes_response(tmp_path: Path) -> None:
     ft = FileTransport(tmp_path / "approvals")
-    p = ApprovalRequestPayload(id="abc", command="rm", args=["-rf", "/"], cwd="/tmp",
-                               requester="alice", expires_at=time.time() + 60)
+    p = ApprovalRequestPayload(
+        id="abc",
+        command="rm",
+        args=["-rf", "/"],
+        cwd="/tmp",
+        requester="alice",
+        expires_at=time.time() + 60,
+    )
     ft.request(p)
     ft.decide("abc", approved=True, approver="bob", reason="ok")
     out = tmp_path / "approvals" / "abc.response.json"
@@ -57,10 +67,12 @@ def test_file_transport_fetch_blocks_until_response(tmp_path: Path) -> None:
     ft = FileTransport(tmp_path / "approvals")
     p = ApprovalRequestPayload(id="xyz", command="ls", args=[], expires_at=time.time() + 60)
     ft.request(p)
+
     # background writer after 200ms
     def write_later() -> None:
         time.sleep(0.2)
         ft.decide("xyz", approved=False, approver="auditor", reason="no")
+
     t = threading.Thread(target=write_later)
     t.start()
     start = time.time()
@@ -90,7 +102,6 @@ def test_webhook_transport_request_does_not_raise_on_bad_url(tmp_path: Path) -> 
 
 def test_webhook_transport_fetch_returns_none_when_no_response_url() -> None:
     wt = WebhookTransport(webhook_url="http://127.0.0.1:65535/")
-    p = ApprovalRequestPayload(id="abc", command="ls")
     resp = wt.fetch_response("abc", timeout=0.2)
     assert resp is None
 
@@ -113,8 +124,13 @@ def test_approver_persists_to_queue(tmp_path: Path) -> None:
     q = ApprovalQueue(tmp_path / "q.jsonl")
     approver = Approver(queue=q, transport=None, timeout_seconds=1.0)
     req = approver.request_approval(
-        request_id="r1", client="stdio", tool="shell.exec",
-        command="rm", args=["-rf", "/"], cwd="/tmp", requester="alice",
+        request_id="r1",
+        client="stdio",
+        tool="shell.exec",
+        command="rm",
+        args=["-rf", "/"],
+        cwd="/tmp",
+        requester="alice",
         ttl_seconds=5.0,
     )
     stored = q.get(req.approval_id)
@@ -128,13 +144,20 @@ def test_approver_await_decision_grant_path(tmp_path: Path) -> None:
     ft = FileTransport(tmp_path / "out")
     approver = Approver(queue=q, transport=ft, timeout_seconds=3.0)
     req = approver.request_approval(
-        request_id="r1", client="stdio", tool="shell.exec",
-        command="ls", args=[], cwd="/tmp", requester="alice",
+        request_id="r1",
+        client="stdio",
+        tool="shell.exec",
+        command="ls",
+        args=[],
+        cwd="/tmp",
+        requester="alice",
     )
+
     # Approve via file transport after a short delay
     def approve_later() -> None:
         time.sleep(0.2)
         ft.decide(req.approval_id, approved=True, approver="bob", reason="ok")
+
     threading.Thread(target=approve_later, daemon=True).start()
     granted, approver_, reason = approver.await_decision(req.approval_id, timeout=2.0)
     assert granted is True
@@ -146,8 +169,13 @@ def test_approver_await_timeout(tmp_path: Path) -> None:
     ft = FileTransport(tmp_path / "out")
     approver = Approver(queue=q, transport=ft, timeout_seconds=0.3)
     req = approver.request_approval(
-        request_id="r1", client="stdio", tool="shell.exec",
-        command="ls", args=[], cwd="/tmp", requester="alice",
+        request_id="r1",
+        client="stdio",
+        tool="shell.exec",
+        command="ls",
+        args=[],
+        cwd="/tmp",
+        requester="alice",
         ttl_seconds=10.0,  # long TTL but we time out the await
     )
     granted, approver_, reason = approver.await_decision(req.approval_id, timeout=0.2)

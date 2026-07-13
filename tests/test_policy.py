@@ -1,4 +1,5 @@
 """v0.2.1: policy loader + command-policy semantics tests."""
+
 from __future__ import annotations
 
 import re
@@ -75,11 +76,13 @@ def test_is_denied_matches_deny_pattern() -> None:
 
 def test_requires_approval_for_listed_command() -> None:
     pol = Policy(
-        commands=[CommandPolicy(
-            command="git",
-            args_pattern=re.compile(r"^git$"),
-            requires_approval=True,
-        )],
+        commands=[
+            CommandPolicy(
+                command="git",
+                args_pattern=re.compile(r"^git$"),
+                requires_approval=True,
+            )
+        ],
     )
     assert pol.requires_approval("git", []) is True
 

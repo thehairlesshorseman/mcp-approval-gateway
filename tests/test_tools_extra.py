@@ -1,18 +1,16 @@
 """v0.2.0: built-in MCP tools (audit_query + policy_list) tests."""
+
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 
-import pytest
 
 from gateway.allowlist import Allowlist
 from gateway.approval import ApprovalQueue
 from gateway.audit import AuditLog, DecisionCode
 from gateway.catalog import Catalog
 from gateway.policy import Policy
-from gateway.sandbox import Sandbox
 from gateway.stdio import StdioProxy
 from gateway.tools_extra import audit_query_tool, policy_list_tool
 
@@ -100,10 +98,18 @@ def test_audit_query_returns_recent_entries(tmp_path: Path) -> None:
 def test_audit_query_filters_by_decision(tmp_path: Path) -> None:
     proxy = _proxy(tmp_path)
     proxy.audit.append_event(
-        request_id="r1", client="test", tool="x", decision=DecisionCode.ALLOWED, args_redacted={},
+        request_id="r1",
+        client="test",
+        tool="x",
+        decision=DecisionCode.ALLOWED,
+        args_redacted={},
     )
     proxy.audit.append_event(
-        request_id="r2", client="test", tool="x", decision=DecisionCode.BLOCKED, args_redacted={},
+        request_id="r2",
+        client="test",
+        tool="x",
+        decision=DecisionCode.BLOCKED,
+        args_redacted={},
     )
     line = proxy.handle_line(
         json.dumps(
@@ -142,6 +148,7 @@ def test_policy_list_no_policy_returns_empty(tmp_path: Path) -> None:
 
 def test_policy_list_with_default_policy(tmp_path: Path) -> None:
     from gateway.policy import load_default
+
     proxy = _proxy(tmp_path, policy=load_default())
     line = proxy.handle_line(
         json.dumps(
@@ -161,6 +168,7 @@ def test_policy_list_with_default_policy(tmp_path: Path) -> None:
 
 def test_policy_blocks_deny_command(tmp_path: Path) -> None:
     from gateway.policy import load_default
+
     proxy = _proxy(tmp_path, policy=load_default())
     line = proxy.handle_line(
         json.dumps(
@@ -182,6 +190,7 @@ def test_policy_blocks_deny_command(tmp_path: Path) -> None:
 
 def test_policy_blocks_unknown_command(tmp_path: Path) -> None:
     from gateway.policy import load_default
+
     proxy = _proxy(tmp_path, policy=load_default())
     line = proxy.handle_line(
         json.dumps(

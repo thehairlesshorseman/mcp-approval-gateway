@@ -20,13 +20,14 @@ Security invariants (v0.2.1):
   - Patterns that allow shell metacharacters are rejected at load time.
   - Shell metachars: ; | & ` $ < > ( ) { } * ? ~ \n \r \t plus quotes.
 """
+
 from __future__ import annotations
 
 import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Optional
 
 
 # Shell metacharacters (must NOT appear in any *matched* arg). We only flag
@@ -174,8 +175,7 @@ class Policy:
                 for c in self.commands
             ],
             "deny_patterns": [
-                {"pattern": d.pattern.pattern, "reason": d.reason}
-                for d in self.deny_commands
+                {"pattern": d.pattern.pattern, "reason": d.reason} for d in self.deny_commands
             ],
         }
 

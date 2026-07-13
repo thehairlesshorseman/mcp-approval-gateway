@@ -1,4 +1,5 @@
 """v0.2.0: secret-redaction tests with typed placeholders."""
+
 from __future__ import annotations
 
 import pytest
@@ -16,6 +17,7 @@ from gateway.redaction import (
 def _reset_custom_patterns() -> None:
     """Snapshot + restore custom patterns so tests don't pollute each other."""
     from gateway.redaction import _PATTERNS
+
     saved = list(_PATTERNS)
     yield
     _PATTERNS.clear()
@@ -116,7 +118,9 @@ def test_field_value_scanned_for_secrets() -> None:
 
 
 def test_redact_output_both_streams() -> None:
-    so, se = redact_output("stdout has AKIA1234567890ABCDEF", "stderr has sk-abcdefghijklmnopqrstuv")
+    so, se = redact_output(
+        "stdout has AKIA1234567890ABCDEF", "stderr has sk-abcdefghijklmnopqrstuv"
+    )
     assert "<REDACTED:AWS>" in so
     assert "<REDACTED:OPENAI>" in se
 
@@ -128,7 +132,7 @@ def test_redact_output_empty() -> None:
 
 def test_redact_output_handles_none_safe() -> None:
     so, se = redact_output(None, "AKIA1234567890ABCDEF")  # type: ignore[arg-type]
-    assert (so == "" or so is None)
+    assert so == "" or so is None
     assert "<REDACTED:AWS>" in se
 
 
@@ -144,6 +148,7 @@ def test_register_custom_pattern_works() -> None:
 def test_register_custom_invalid_regex_skipped_or_raises() -> None:
     # The registry raises re.error on invalid patterns; caller decides
     import re
+
     with pytest.raises(re.error):
         register_custom_pattern(r"[bad(", "BAD")
 

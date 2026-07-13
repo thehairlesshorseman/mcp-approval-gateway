@@ -12,6 +12,7 @@ Transports:
                        prevention). Transport is experimental; refuses to
                        start unless MCP_GATEWAY_ALLOW_EXPERIMENTAL_TRANSPORTS=1.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -19,6 +20,7 @@ import hmac
 import ipaddress
 import json
 import os
+import random
 import socket
 import time
 import urllib.error
@@ -26,7 +28,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 
 # ---------------------------------------------------------------------------
@@ -212,9 +214,7 @@ def _resolve_and_check(host: str) -> str:
             or ip.is_reserved
             or ip.is_unspecified
         ):
-            raise SSRFError(
-                f"webhook host {host!r} resolves to forbidden address {ip_str}"
-            )
+            raise SSRFError(f"webhook host {host!r} resolves to forbidden address {ip_str}")
     return host
 
 
@@ -256,6 +256,7 @@ class WebhookTransport:
         # but log a warning. The shipping binary enforces a real secret.
         if not secret:
             import warnings
+
             warnings.warn(
                 "WebhookTransport called without secret=; defaulting to "
                 "process-lifetime random secret. Set secret= for production.",
@@ -439,9 +440,9 @@ class TelegramTransport:
             f"Reply with: /approve {request.id} OR /deny {request.id}"
         )
         url = f"https://api.telegram.org/bot{self.token}/sendMessage"
-        body = json.dumps(
-            {"chat_id": self.chat_id, "text": text, "parse_mode": "Markdown"}
-        ).encode("utf-8")
+        body = json.dumps({"chat_id": self.chat_id, "text": text, "parse_mode": "Markdown"}).encode(
+            "utf-8"
+        )
         req = urllib.request.Request(
             url, data=body, headers={"Content-Type": "application/json"}, method="POST"
         )
@@ -497,9 +498,13 @@ class TelegramTransport:
                 if rid != request_id:
                     continue
                 if verb == "/approve":
-                    return ApprovalResponse(id=rid, approved=True, approver=f"telegram:{self.chat_id}")
+                    return ApprovalResponse(
+                        id=rid, approved=True, approver=f"telegram:{self.chat_id}"
+                    )
                 if verb == "/deny":
-                    return ApprovalResponse(id=rid, approved=False, approver=f"telegram:{self.chat_id}")
+                    return ApprovalResponse(
+                        id=rid, approved=False, approver=f"telegram:{self.chat_id}"
+                    )
             time.sleep(0.5)
         return None
 
@@ -576,6 +581,7 @@ class Approver:
         try:
             from gateway.types import ApprovalRequest as _LegacyApprovalRequest
             from gateway.types import ApprovalStatus as _LegacyStatus
+
             legacy_req = _LegacyApprovalRequest(
                 approval_id=rid,
                 request_id=rid,
@@ -604,16 +610,18 @@ class Approver:
                 result = q.submit(legacy_req)
             except TypeError:
                 # Some legacy submit() expects dict — fall back gracefully.
-                result = q.submit({  # type: ignore[arg-type]
-                    "request_id": rid,
-                    "client": client,
-                    "tool": tool,
-                    "command": command,
-                    "args": args_list,
-                    "cwd": cwd,
-                    "requester": requester,
-                    "ttl_seconds": float(ttl_seconds),
-                })
+                result = q.submit(
+                    {  # type: ignore[arg-type]
+                        "request_id": rid,
+                        "client": client,
+                        "tool": tool,
+                        "command": command,
+                        "args": args_list,
+                        "cwd": cwd,
+                        "requester": requester,
+                        "ttl_seconds": float(ttl_seconds),
+                    }
+                )
             if isinstance(result, str):
                 entry = legacy_req
             else:
@@ -643,9 +651,11 @@ class Approver:
             return entry
         if legacy_req is not None:
             return legacy_req
+
         # Fallback: stub.
         class _Req:
             pass
+
         r = _Req()
         r.approval_id = rid
         r.request_id = rid
@@ -674,7 +684,9 @@ class Approver:
         budget = float(self.timeout_seconds if timeout is None else timeout)
         deadline = time.time() + budget
         while time.time() < deadline:
-            resp = self.transport.fetch_response(approval_id) if self.transport is not None else None
+            resp = (
+                self.transport.fetch_response(approval_id) if self.transport is not None else None
+            )
             if resp is not None:
                 self._responses[approval_id] = resp
                 return (bool(resp.approved), resp.approver, resp.reason)

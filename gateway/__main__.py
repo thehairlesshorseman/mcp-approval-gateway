@@ -25,6 +25,7 @@ Usage:
     mcp-gateway --config cat.yaml --audit var/audit.jsonl --approval-port 8813
     mcp-gateway --config cat.yaml --approval-transport file --approval-out-dir /srv/approvals
 """
+
 from __future__ import annotations
 
 import argparse

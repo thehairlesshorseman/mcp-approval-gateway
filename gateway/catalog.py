@@ -4,6 +4,7 @@ v0.2.1: extends ToolSpec with `allowed_cwds` (per-tool cwd jail) and
 `redaction_keys` (per-tool secret-field hints). Also adds the YAML-loaded
 Catalog class that was missing from the v0.2.0 build.
 """
+
 from __future__ import annotations
 
 import fnmatch

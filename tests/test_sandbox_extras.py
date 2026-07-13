@@ -1,8 +1,9 @@
 """v0.2.0: hardened sandbox tests — env scrubbing + max_buffer_bytes."""
+
 from __future__ import annotations
 
-import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -93,5 +94,13 @@ def test_custom_env_passthrough_can_allow_specific() -> None:
 def test_result_fields_present() -> None:
     sb = Sandbox()
     res = sb.run(_python_cmd("print('x')"), timeout_ms=5000)
-    for f in ["stdout", "stderr", "returncode", "duration_ms", "timed_out", "truncated", "output_bytes"]:
+    for f in [
+        "stdout",
+        "stderr",
+        "returncode",
+        "duration_ms",
+        "timed_out",
+        "truncated",
+        "output_bytes",
+    ]:
         assert hasattr(res, f), f"missing field {f}"

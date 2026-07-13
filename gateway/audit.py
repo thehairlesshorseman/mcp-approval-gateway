@@ -17,6 +17,7 @@ Decision enum (v0.2.1):
   TIMEOUT          — sandbox exec timed out
   ERROR            — backend raised or spawn failure
 """
+
 from __future__ import annotations
 
 import hashlib

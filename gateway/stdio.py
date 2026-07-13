@@ -13,6 +13,7 @@ v0.2.1 hardening:
   - _summarize redacts BEFORE truncating so a long stdout never leaks
     a secret that lives past the first 512 chars.
 """
+
 from __future__ import annotations
 
 import json
@@ -342,9 +343,7 @@ class StdioProxy:
                     error="approval timed out",
                 )
                 self._audit_safe(entry)
-                return self._error_json(
-                    msg_id, -32006, f"approval timed out: {approval_id}"
-                )
+                return self._error_json(msg_id, -32006, f"approval timed out: {approval_id}")
             if approved is False:
                 entry = AuditEntry(
                     ts=ctx.timestamp,
@@ -358,9 +357,7 @@ class StdioProxy:
                     error="denied by approver",
                 )
                 self._audit_safe(entry)
-                return self._error_json(
-                    msg_id, -32006, f"approval denied: {approval_id}"
-                )
+                return self._error_json(msg_id, -32006, f"approval denied: {approval_id}")
             # Approved → continue execution; record APPROVED audit row.
             entry = AuditEntry(
                 ts=ctx.timestamp,
@@ -373,9 +370,7 @@ class StdioProxy:
                 approver=approver_id,
             )
             if not self._audit_safe(entry):
-                return self._error_json(
-                    msg_id, -32005, "audit log unwritable; refusing to execute"
-                )
+                return self._error_json(msg_id, -32005, "audit log unwritable; refusing to execute")
 
         # ALLOW → execute via backend
         try:
@@ -424,9 +419,7 @@ class StdioProxy:
                 error=str(exc),
             )
             if not self._audit_safe(entry):
-                return self._error_json(
-                    msg_id, -32005, "audit log unwritable; cannot record error"
-                )
+                return self._error_json(msg_id, -32005, "audit log unwritable; cannot record error")
             return self._error_json(msg_id, -32000, f"execution error: {exc}")
 
         ctx.result = result
