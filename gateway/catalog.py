@@ -1,27 +1,26 @@
 """Tool catalog: YAML registry of all MCP tools the gateway exposes.
 
-The catalog is the SINGLE source of truth for what tools exist and what their
-policy settings are. Adding a new tool = YAML edit + reload. All clients see
-the change automatically because they read from this file at connection time.
+v0.2.1: extends ToolSpec with `allowed_cwds` (per-tool cwd jail) and
+`redaction_keys` (per-tool secret-field hints). Also adds the YAML-loaded
+Catalog class that was missing from the v0.2.0 build.
 """
-
 from __future__ import annotations
 
 import fnmatch
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 
 
 @dataclass
 class ToolSpec:
-    """One tool's full spec from the catalog YAML."""
+    """One tool's full spec from the catalog YAML or the in-code CATALOG dict."""
 
     name: str
-    backend: str  # filesystem | shell | hermes | http
+    backend: str = ""  # filesystem | shell | hermes | http
     operation: str = ""  # backend-specific op (read/write/exec/sync)
     risk: str = "low"  # low | medium | high | critical
     description: str = ""
@@ -37,12 +36,12 @@ class ToolSpec:
     timeout_ms: int = 60000  # default 60s
     extra: dict[str, Any] = field(default_factory=dict)
 
-    def matches_arg(self, key: str, value: str) -> tuple[bool, bool]:
-        """Return (matched_allow, matched_deny) for a (key, value) pair.
+    # v0.2.1 hardening: per-tool cwd jail + redaction-keys hint.
+    allowed_cwds: list[str] = field(default_factory=list)
+    redaction_keys: list[str] = field(default_factory=list)
 
-        Used by Allowlist. allow matches via fnmatch on the value, deny matches
-        either fnmatch or special `key: value` syntax in allow list.
-        """
+    def matches_arg(self, key: str, value: str) -> tuple[bool, bool]:
+        """Return (matched_allow, matched_deny) for a (key, value) pair."""
         value_str = str(value)
         matched_allow = any(fnmatch.fnmatch(value_str, p) for p in self.allow)
         matched_deny = any(fnmatch.fnmatch(value_str, p) for p in self.deny)
@@ -53,6 +52,10 @@ class ToolSpec:
         allow_hit = any(re.search(p, command) for p in self.allow_commands)
         deny_hit = any(re.search(p, command) for p in self.deny_commands)
         return allow_hit, deny_hit
+
+    def to_dict(self) -> dict:
+        d = self.__dict__.copy()
+        return d
 
 
 class Catalog:
@@ -73,10 +76,9 @@ class Catalog:
         self._tools = {t["name"]: ToolSpec(**_normalize(t)) for t in tools_raw}
 
     def reload(self) -> None:
-        """Hot-reload from disk (call after YAML edit)."""
         self.load()
 
-    def get(self, name: str) -> ToolSpec | None:
+    def get(self, name: str) -> Optional[ToolSpec]:
         return self._tools.get(name)
 
     def list(self) -> list[ToolSpec]:
@@ -89,12 +91,71 @@ class Catalog:
         return len(self._tools)
 
 
+# ---------------------------------------------------------------------------
+# In-code default catalog (v0.2.0 addition)
+# ---------------------------------------------------------------------------
+
+
+_CATALOG_TOOLSPECS: dict[str, ToolSpec] = {
+    "run_shell": ToolSpec(
+        name="run_shell",
+        description="Execute a shell command subject to policy + sandbox + redaction.",
+        allow=[
+            "ls",
+            "cat",
+            "head",
+            "tail",
+            "grep",
+            "pwd",
+            "wc",
+            "sort",
+            "uniq",
+            "date",
+            "whoami",
+            "git",
+            "npm",
+            "pytest",
+            "echo",
+        ],
+        redaction=["env", "env_vars", "secrets"],
+        redaction_keys=["env", "env_vars", "secrets"],
+    ),
+    "policy_list": ToolSpec(
+        name="policy_list",
+        description="Show the loaded policy document summary.",
+    ),
+    "audit_query": ToolSpec(
+        name="audit_query",
+        description="Return the last N entries from the audit log (default 20, max 200).",
+    ),
+}
+
+
+CATALOG: dict[str, ToolSpec] = _CATALOG_TOOLSPECS
+
+
+def get_tool(name: str) -> Optional[ToolSpec]:
+    return CATALOG.get(name)
+
+
+def all_tool_names() -> list[str]:
+    return sorted(CATALOG.keys())
+
+
 def _normalize(raw: dict[str, Any]) -> dict[str, Any]:
     """Convert YAML-friendly keys to ToolSpec kwargs with sane defaults."""
     out = dict(raw)
-    # accept both `allow` and `allow_patterns` for ergonomics
     if "allow_patterns" in out and "allow" not in out:
         out["allow"] = out.pop("allow_patterns")
     if "deny_patterns" in out and "deny" not in out:
         out["deny"] = out.pop("deny_patterns")
     return out
+
+
+__all__ = [
+    "ToolSpec",
+    "Catalog",
+    "CATALOG",
+    "get_tool",
+    "all_tool_names",
+]

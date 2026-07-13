@@ -1,7 +1,7 @@
 [project]
 name = "mcp-approval-gateway"
-version = "0.1.0"
-description = "Approval-gated MCP gateway for securely bridging web agents to desktop clients"
+version = "0.2.0"
+description = "Approval-gated MCP gateway with v0.2.0 hardening: command allowlist, out-of-band approvals, audit log with fsync, secret redaction, sandboxed exec"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}

@@ -24,6 +24,29 @@ class Decision(str, Enum):
     APPROVE_REQUIRED = "approve"  # queue for out-of-band human approval
 
 
+# ---------- Audit decision codes (v0.2.1 — single source of truth) ----------
+
+
+class AuditDecision(str, Enum):
+    """Audit log decision codes. stdio.py + audit.py both use this."""
+
+    ALLOWED = "ALLOWED"
+    BLOCKED = "BLOCKED"
+    APPROVED = "APPROVED"
+    TIMEOUT = "TIMEOUT"
+    ERROR = "ERROR"
+    APPROVE_PENDING = "APPROVE_PENDING"  # queued for human decision
+    APPROVE_DENIED = "APPROVE_DENIED"  # human denied the request
+    APPROVE_EXPIRED = "APPROVE_EXPIRED"  # approval timed out
+
+    def __str__(self) -> str:  # pragma: no cover - trivial
+        return self.value
+
+
+# Back-compat alias used by v0.2.0 callers
+DecisionCode = AuditDecision
+
+
 # ---------- Envelopes (cross-module transport) ----------
 
 
@@ -79,6 +102,8 @@ class AuditEntry:
     error: str | None = None
     duration_ms: int | None = None
     approval_id: str | None = None
+    approver: str | None = None  # who granted/denied (if approval)
+    output_hash: str | None = None  # sha256(stdout+stderr)
     prev_hash: str = ""  # hash-chained: prev_hash = sha256(prev_entry_json)
     entry_hash: str = ""  # set after construction
 
