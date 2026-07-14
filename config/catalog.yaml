@@ -1,0 +1,133 @@
+catalog:
+  - name: workbench.sync-upstream-check
+    backend: shell
+    operation: check
+    risk: low
+    description: Run the TNT Workbench pre-connect drift gate.
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    allow_commands:
+      - '^pwsh -NoProfile -File "C:\\Users\\ryanf\\copilot-worktrees\\tnt-workbench\\thehairlesshorseman-improved-system\\scripts\\sync-upstream\.ps1" --CheckOnly$'
+    timeout_ms: 60000
+
+  - name: workbench.sync-upstream-force
+    backend: shell
+    operation: force
+    risk: high
+    description: Pull TNT Workbench upstream changes and refresh MANIFEST.json.
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    requires_approval: true
+    allow_commands:
+      - '^pwsh -NoProfile -File "C:\\Users\\ryanf\\copilot-worktrees\\tnt-workbench\\thehairlesshorseman-improved-system\\scripts\\sync-upstream\.ps1" --Force$'
+    timeout_ms: 300000
+
+  - name: workbench.wire
+    backend: shell
+    operation: wire
+    risk: high
+    description: Wire the TNT Workbench into the Copilot agent target.
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    requires_approval: true
+    allow_commands:
+      - '^pwsh -NoProfile -Command "Set-Location ''C:\\Users\\ryanf\\copilot-worktrees\\tnt-workbench\\thehairlesshorseman-improved-system''; & ''.\\scripts\\wire\.ps1'' -Agent copilot"$'
+    timeout_ms: 120000
+
+  - name: workbench.doctor
+    backend: shell
+    operation: doctor
+    risk: low
+    description: Verify TNT Workbench health after wiring or sync.
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    allow_commands:
+      - '^pwsh -NoProfile -Command "Set-Location ''C:\\Users\\ryanf\\copilot-worktrees\\tnt-workbench\\thehairlesshorseman-improved-system''; & ''.\\scripts\\doctor\.ps1''"$'
+    timeout_ms: 120000
+
+  - name: workbench.board
+    backend: shell
+    operation: board
+    risk: low
+    description: Render the TNT Workbench board summary from the repo root.
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    allow_commands:
+      - '^pwsh -NoProfile -Command "Set-Location ''C:\\Users\\ryanf\\copilot-worktrees\\tnt-workbench\\thehairlesshorseman-improved-system''; & ''.\\scripts\\board\.ps1'' -NoColor"$'
+    timeout_ms: 60000
+
+  # ------ Anthropic skills (v0.3.0, vendored from anthropics/skills) ------
+  - name: anthropic.frontend-design
+    backend: shell
+    operation: load
+    risk: low
+    description: Load Anthropic frontend-design skill (SKILL.md + assets). Source: github.com/anthropics/skills
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    allow_commands:
+      - '^cat "C:\\Users\\ryanf\\tnt-workbench\\skills\\external\\anthropic\\frontend-design\\SKILL\.md"$'
+    timeout_ms: 10000
+
+  - name: anthropic.theme-factory
+    backend: shell
+    operation: load
+    risk: low
+    description: Load Anthropic theme-factory skill (SKILL.md + assets). Source: github.com/anthropics/skills
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    allow_commands:
+      - '^cat "C:\\Users\\ryanf\\tnt-workbench\\skills\\external\\anthropic\\theme-factory\\SKILL\.md"$'
+    timeout_ms: 10000
+
+  - name: anthropic.canvas-design
+    backend: shell
+    operation: load
+    risk: low
+    description: Load Anthropic canvas-design skill (SKILL.md + assets). Source: github.com/anthropics/skills
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    allow_commands:
+      - '^cat "C:\\Users\\ryanf\\tnt-workbench\\skills\\external\\anthropic\\canvas-design\\SKILL\.md"$'
+    timeout_ms: 10000
+
+  - name: anthropic.web-artifacts-builder
+    backend: shell
+    operation: load
+    risk: low
+    description: Load Anthropic web-artifacts-builder skill (SKILL.md + assets). Source: github.com/anthropics/skills
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    allow_commands:
+      - '^cat "C:\\Users\\ryanf\\tnt-workbench\\skills\\external\\anthropic\\web-artifacts-builder\\SKILL\.md"$'
+    timeout_ms: 10000
+
+  - name: anthropic.webapp-testing
+    backend: shell
+    operation: load
+    risk: low
+    description: Load Anthropic webapp-testing skill (SKILL.md + assets). Source: github.com/anthropics/skills
+    args_schema:
+      command: {type: string, required: true}
+    redaction:
+      - command
+    allow_commands:
+      - '^cat "C:\\Users\\ryanf\\tnt-workbench\\skills\\external\\anthropic\\webapp-testing\\SKILL\.md"$'
+    timeout_ms: 10000
