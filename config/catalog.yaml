@@ -1,0 +1,96 @@
+# mcp-approval-gateway catalog — Windows (Ryan's desktop), adapted 2026-07-27
+# Adding/removing tools here propagates to ALL clients automatically.
+# Match semantics: allow/deny are fnmatch globs on string arg values;
+# allow_commands/deny_commands are regexes (re.search). Deny always wins.
+
+catalog:
+  # ------ filesystem tools ------
+  - name: filesystem.read
+    backend: filesystem
+    operation: read
+    risk: low
+    description: Read a file's contents
+    args_schema:
+      path: {type: string, required: true}
+    redaction:
+      - path
+    allow:
+      - "C:\\Users\\ryanf\\*"
+      - "Z:\\*"
+    deny:
+      - "C:\\Users\\ryanf\\.ssh\\*"
+
+  - name: filesystem.write
+    backend: filesystem
+    operation: write
+    risk: high
+    description: Write content to a file (destructive)
+    args_schema:
+      path: {type: string, required: true}
+      content: {type: string, required: true}
+    redaction:
+      - content
+    requires_approval: true
+    allow:
+      - "C:\\Users\\ryanf\\OneDrive\\Users\\ryanf\\TCM - Front End Desgin\\*"
+      - "C:\\Users\\ryanf\\.minimax-agent\\*"
+      - "C:\\Users\\ryanf\\.kimi-code\\skills\\*"
+      - "C:\\Users\\ryanf\\cassius-method\\*"
+    deny:
+      - "C:\\Users\\ryanf\\.ssh\\*"
+      - "Z:\\green keys\\*"
+      - "C:\\Windows\\*"
+      - "C:\\Program Files*"
+
+  # ------ shell tools ------
+  - name: shell.exec
+    backend: shell
+    risk: critical
+    description: Execute a shell command (critical risk)
+    args_schema:
+      command: {type: string, required: true}
+      cwd: {type: string, required: false}
+    redaction:
+      - command
+    requires_approval: true
+    timeout_ms: 30000
+    allowed_cwds:
+      - "C:\\Users\\ryanf"
+      - "C:\\Users\\ryanf\\.minimax-agent"
+      - "C:\\Users\\ryanf\\OneDrive\\Users\\ryanf\\TCM - Front End Desgin"
+    allow_commands:
+      - "^ls "
+      - "^cat "
+      - "^head "
+      - "^tail "
+      - "^grep "
+      - "^git status"
+      - "^git log"
+      - "^git diff"
+      - "^git show"
+      - "^git ls"
+      - "^hermes "
+      - "^copilot "
+    deny_commands:
+      - "^rm -rf /"
+      - "rm -rf ~"
+      - 'rm -rf \*'
+      - "^dd "
+      - "mkfs"
+      - "shutdown"
+      - "reboot"
+      - "format "
+      - "del /[fsq]"
+
+  # ------ hermes sync tools ------
+  - name: hermes.sync
+    backend: hermes
+    operation: sync
+    risk: medium
+    description: Trigger hermes sync to remote nodes
+    args_schema:
+      direction: {type: string, required: true, enum: [push, pull]}
+      node: {type: string, required: false}
+    allow:
+      - push
+      - pull

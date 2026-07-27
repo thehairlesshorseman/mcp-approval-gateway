@@ -248,8 +248,16 @@ class StdioProxy:
         # v0.2.1: real request_id + redact_args on BLOCKED path.
         if self.policy is not None and self._is_shell_tool(name, arguments):
             command = arguments.get("command", "")
-            args = self._shell_args(arguments)
-            denied, reason = self.policy.is_denied(command, args)
+            # Split argv0 from the raw tail so the policy's per-command
+            # allowlist matches `git`, while full_cmd reconstruction keeps
+            # the original string (quotes intact) for pattern fullmatch.
+            if isinstance(command, str):
+                _parts = command.split(None, 1)
+            else:
+                _parts = list(command)
+            _head = _parts[0] if _parts else ""
+            args = [_parts[1]] if len(_parts) > 1 else []
+            denied, reason = self.policy.is_denied(_head, args)
             if denied:
                 args_redacted = redact_args(
                     {"command": command, "args": args, "policy_reason": reason},
@@ -268,7 +276,7 @@ class StdioProxy:
                         msg_id, -32005, "audit log unwritable; refusing to deny silently"
                     )
                 return self._error_json(msg_id, -32004, f"policy denied: {reason}")
-            allowed = self.policy.is_allowed(command, args)
+            allowed = self.policy.is_allowed(_head, args)
             if not allowed:
                 args_redacted = redact_args({"command": command, "args": args}, [])
                 ok = self._audit_event_safe(
@@ -380,7 +388,7 @@ class StdioProxy:
         # ALLOW → execute via backend
         try:
             if spec and spec.backend == "filesystem":
-                result = run_filesystem(spec.operation, **arguments)
+                result = run_filesystem(spec.operation, arguments)
             elif spec and spec.backend == "shell":
                 if self.sandbox is not None:
                     sb = self.sandbox.run(
